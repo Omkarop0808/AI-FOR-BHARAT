@@ -1,0 +1,343 @@
+# Audio Player Component Test Guide
+
+## Overview
+
+This guide provides instructions for testing the Audio Player component that displays text explanations immediately alongside audio playback for multilingual voice explanations.
+
+## Features Implemented
+
+### Task 17.1: AudioPlayer Class with Playback Controls ✅
+- HTML5 audio element with play, pause, and replay controls
+- Audio loading and buffering state handling
+- Playback progress tracking
+
+### Task 17.2: Text Explanation Display ✅
+- Text explanation displays immediately when requested
+- Friendly, humanized teacher-style formatting
+- Code examples with syntax highlighting
+- Text remains visible even if audio fails
+
+### Task 17.3: Language Selection Dropdown ✅
+- Dropdown with Hindi, English, Tamil, Telugu options
+- Language switching without re-requesting explanation
+- Audio caching by language
+- Saves language preference
+
+### Task 17.4: Audio Streaming from S3 ✅
+- Streams audio from presigned S3 URLs
+- Network error handling with retry logic
+- Loading indicators during fetch
+
+### Task 17.5: Playback Progress UI ✅
+- Progress bar showing current playback position
+- Time display (current / total duration)
+- Real-time progress updates during playback
+
+### Task 17.6: Error Handling with Text Fallback ✅
+- User-friendly error messages for playback failures
+- Text explanation visible when audio fails
+- Graceful network timeout handling
+
+### Task 17.7: Feedback Collection ✅
+- Thumbs up/thumbs down buttons
+- Sends feedback to Feedback Lambda
+- Thank you message after submission
+
+## Testing Instructions
+
+### 1. Install and Compile the Extension
+
+```bash
+cd vscode-extension
+npm install
+npm run compile
+```
+
+### 2. Launch Extension in Debug Mode
+
+1. Open the `vscode-extension` folder in VS Code
+2. Press `F5` to launch the Extension Development Host
+3. In the new VS Code window, open the Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`)
+
+### 3. Test Audio Player
+
+#### Test 1: Basic Audio Player Display
+
+1. Open Command Palette
+2. Run: `CodePartner: Test Audio Player`
+3. **Expected Result:**
+   - A webview panel opens on the side
+   - Text explanation displays immediately
+   - Language selector shows with 4 options
+   - Audio player controls appear (if audio URL is available)
+   - Feedback buttons are visible
+
+#### Test 2: Text Explanation Display
+
+1. Run the test audio player command
+2. **Verify:**
+   - Text explanation is readable and well-formatted
+   - Code blocks are properly highlighted
+   - Text uses friendly, teacher-style language
+   - Text is visible before audio loads
+
+#### Test 3: Language Selection
+
+1. Open the audio player
+2. Click the language dropdown
+3. Select "Hindi (हिंदी)"
+4. **Expected Result:**
+   - Language changes to Hindi
+   - Explanation reloads in Hindi (if backend is available)
+   - Language preference is saved
+5. Repeat for Tamil and Telugu
+
+#### Test 4: Audio Playback Controls
+
+**Note:** Audio playback requires backend integration. If backend is not available, test the UI controls:
+
+1. Open audio player
+2. Click "▶️ Play" button
+3. **Expected Result:**
+   - Audio starts playing (if URL is valid)
+   - Progress bar starts moving
+   - Time display updates
+4. Click "⏸️ Pause" button
+5. **Expected Result:**
+   - Audio pauses
+   - Progress bar stops
+6. Click "🔄 Replay" button
+7. **Expected Result:**
+   - Audio restarts from beginning
+
+#### Test 5: Progress Bar
+
+1. Play audio (if available)
+2. **Verify:**
+   - Progress bar fills as audio plays
+   - Time display shows current/total time
+   - Progress updates smoothly
+
+#### Test 6: Error Handling
+
+To test error handling, you can:
+
+1. Modify the audio URL to an invalid URL temporarily
+2. Open audio player
+3. **Expected Result:**
+   - Error message displays: "Audio unavailable, but you can read the explanation above"
+   - Text explanation remains visible
+   - No crash or blank screen
+
+#### Test 7: Feedback Collection
+
+1. Open audio player
+2. Scroll to feedback section
+3. Click "👍 Yes" button
+4. **Expected Result:**
+   - Message displays: "Thank you for your feedback!"
+   - Feedback is sent to backend (check console for confirmation)
+5. Try "👎 No" button
+6. **Expected Result:**
+   - Same thank you message
+   - Negative feedback is recorded
+
+#### Test 8: Integration with Signals
+
+1. Start a coding session: `CodePartner: Start Coding Session`
+2. Wait for a signal to appear (or trigger one manually)
+3. Click "Get Help" on the signal
+4. Click "🔊 Hear Explanation" button
+5. **Expected Result:**
+   - Audio player opens with signal explanation
+   - Text displays immediately
+   - Audio loads in background
+
+### 4. Backend Integration Testing
+
+**Prerequisites:** Backend Lambda functions must be deployed and accessible.
+
+#### Test 9: Voice Explainer Lambda Integration
+
+1. Ensure backend is running
+2. Open audio player
+3. **Verify:**
+   - Text explanation is generated by Bedrock Claude
+   - Audio URL is a valid S3 presigned URL
+   - Audio plays successfully
+   - Duration is accurate
+
+#### Test 10: Multiple Languages
+
+1. Test each language:
+   - English (Joanna voice)
+   - Hindi (Aditi voice)
+   - Tamil (Aditi voice)
+   - Telugu (Aditi voice)
+2. **Verify:**
+   - Each language generates different audio
+   - Text explanation is in the selected language
+   - Audio quality is clear and natural
+
+#### Test 11: Feedback Lambda Integration
+
+1. Submit feedback (thumbs up/down)
+2. Check backend logs
+3. **Verify:**
+   - Feedback is stored in DynamoDB
+   - Feedback includes correct metadata:
+     - user_id
+     - session_id
+     - feedback_type: 'explanation'
+     - rating: 'positive' or 'negative'
+     - context with feature_id and timestamp
+
+### 5. Performance Testing
+
+#### Test 12: Text Display Speed
+
+1. Open audio player
+2. Measure time until text appears
+3. **Expected Result:**
+   - Text displays within 100ms
+   - No waiting for audio to load
+
+#### Test 13: Audio Caching
+
+1. Open audio player with a specific explanation
+2. Close the panel
+3. Open audio player with the same explanation
+4. **Expected Result:**
+   - Audio loads faster (from cache)
+   - No duplicate API calls
+
+#### Test 14: Language Switching Performance
+
+1. Open audio player
+2. Switch between languages multiple times
+3. **Expected Result:**
+   - Language switches smoothly
+   - Cached audio loads instantly
+   - No lag or freezing
+
+### 6. Error Scenarios
+
+#### Test 15: Network Failure
+
+1. Disconnect internet
+2. Open audio player
+3. **Expected Result:**
+   - Text explanation still displays
+   - Error message shows for audio
+   - No crash
+
+#### Test 16: Invalid Audio URL
+
+1. Modify code to use invalid URL
+2. Open audio player
+3. **Expected Result:**
+   - Text explanation displays
+   - Audio error is handled gracefully
+   - User sees helpful error message
+
+#### Test 17: Backend Timeout
+
+1. Simulate slow backend response
+2. Open audio player
+3. **Expected Result:**
+   - Text displays immediately
+   - Loading indicator shows for audio
+   - Timeout is handled gracefully
+
+## Expected Behavior Summary
+
+### ✅ Text Explanation
+- Displays immediately (< 100ms)
+- Friendly, humanized teacher style
+- Code examples with syntax highlighting
+- Remains visible if audio fails
+
+### ✅ Audio Player
+- Play, pause, replay controls
+- Progress bar with time display
+- Streams from S3 presigned URLs
+- Handles errors gracefully
+
+### ✅ Language Selection
+- 4 languages: English, Hindi, Tamil, Telugu
+- Dropdown for easy switching
+- Caches audio by language
+- Saves preference
+
+### ✅ Feedback Collection
+- Thumbs up/thumbs down buttons
+- Sends to Feedback Lambda
+- Thank you message
+- Non-blocking
+
+### ✅ Error Handling
+- Text fallback when audio fails
+- User-friendly error messages
+- No crashes or blank screens
+- Graceful degradation
+
+## Troubleshooting
+
+### Issue: Audio Player Doesn't Open
+- Check console for errors
+- Verify extension is compiled: `npm run compile`
+- Restart Extension Development Host
+
+### Issue: Audio Doesn't Play
+- Check if backend is accessible
+- Verify S3 presigned URL is valid
+- Check browser console for audio errors
+- Ensure audio format is supported (MP3)
+
+### Issue: Text Not Displaying
+- Check if explanation text is provided
+- Verify HTML generation in AudioPlayer.ts
+- Check webview console for errors
+
+### Issue: Language Switching Doesn't Work
+- Verify backend supports all languages
+- Check if language preference is saved
+- Ensure cache is working correctly
+
+### Issue: Feedback Not Submitting
+- Check backend Feedback Lambda is deployed
+- Verify API endpoint is correct
+- Check network tab for API calls
+- Ensure user_id and session_id are valid
+
+## Success Criteria
+
+All tests should pass with the following results:
+
+- ✅ Text explanation displays immediately
+- ✅ Audio player controls work correctly
+- ✅ Language selection changes audio
+- ✅ Progress bar updates during playback
+- ✅ Error handling shows text fallback
+- ✅ Feedback collection works
+- ✅ No crashes or errors
+- ✅ Performance is acceptable (< 3s for audio)
+
+## Next Steps
+
+After testing:
+
+1. Document any bugs found
+2. Test with real backend integration
+3. Verify all 4 languages work correctly
+4. Test with different audio durations
+5. Verify feedback is stored correctly in DynamoDB
+6. Test on different platforms (Windows, macOS, Linux)
+
+## Notes
+
+- The audio player is designed to work with or without backend
+- Text explanation is always prioritized
+- Audio is a progressive enhancement
+- Feedback collection is non-blocking
+- Language preference persists across sessions

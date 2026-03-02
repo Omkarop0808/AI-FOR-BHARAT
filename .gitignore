@@ -1,0 +1,203 @@
+# Environment variables (CRITICAL - DO NOT COMMIT)
+.env
+.env.local
+.env.*.local
+web-dashboard/.env
+vscode-extension/.env
+
+# AWS Credentials (CRITICAL - DO NOT COMMIT)
+*.pem
+*.key
+aws-credentials.json
+
+# Node modules
+node_modules/
+**/node_modules/
+
+# Build outputs
+dist/
+build/
+out/
+*.js.map
+*.d.ts.map
+
+# VS Code Extension specific
+vscode-extension/out/
+vscode-extension/*.vsix
+vscode-extension/.vscode-test/
+
+# TypeScript
+*.tsbuildinfo
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# AWS SAM
+.aws-sam/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv
+
+# Testing
+coverage/
+.nyc_output/
+*.lcov
+
+# Temporary files
+*.tmp
+*.temp
+.cache/
+
+# Documentation build
+docs/_build/
+
+# Package files
+*.tgz
+*.tar.gz
+*.zip
+
+# Local configuration
+.local/
+local/
+
+# Backup files
+*.bak
+*.backup
+*~
+
+# Session files
+.session/
+sessions/
+
+# Debug files
+debug.log
+error.log
+
+# Compiled binaries
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Test results
+test-results/
+*.test.js
+*.spec.js
+
+# Coverage reports
+htmlcov/
+.coverage
+.coverage.*
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# pyenv
+.python-version
+
+# Celery
+celerybeat-schedule
+celerybeat.pid
+
+# SageMath parsed files
+*.sage.py
+
+# Spyder project settings
+.spyderproject
+.spyproject
+
+# Rope project settings
+.ropeproject
+
+# mkdocs documentation
+/site
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Pyre type checker
+.pyre/
+
+# Exclude ALL temporary markdown and batch files
+*.bat
+AI_SYSTEM_*.md
+AUTHENTICATION_SOLUTION.md
+BEDROCK_CONFIGURATION_COMPLETE.md
+BUGFIX_SUMMARY.md
+CHECKPOINT_*.md
+COMPLETE_*.md
+COMPLETION_ROADMAP.md
+COMPREHENSIVE_TESTING_GUIDE.md
+CURRENT_*.md
+DATA_FLOW_*.md
+DEPLOYMENT_*.md
+DEPLOY_NOW.md
+ENVIRONMENT_SETUP.md
+EXTENSION_*.md
+FEATURE_*.md
+FINAL_*.md
+FIXES_APPLIED.md
+FIX_AND_TEST.md
+FULL_IMPLEMENTATION_PLAN.md
+HOW_TO_*.md
+IMPLEMENTATION_*.md
+IMPROVEMENTS_SUMMARY.md
+MANUAL_TESTING_GUIDE.md
+MODEL_AND_RAG_RECOMMENDATIONS.md
+NEXT_*.md
+PHASE_*.md
+POLLY_*.md
+PRESERVATION_*.md
+PROGRESS_UPDATE.md
+PROJECT_*.md
+QUICK_*.md
+README_START_HERE.md
+SESSION_*.md
+START_*.md
+TASK_*.md
+TESTING_*.md
+TEST_*.md
+UPDATED_BUGFIX_PLAN.md
+VOICE_*.md
+WEB_DASHBOARD_*.md
+
+# Exclude test Python files in root
+test_*.py
+quick_test.py
+simple_context_test.py
+
+# Keep these essential documentation files
+!README.md
+!LICENSE
+!CONTRIBUTING.md
+
+# Keep backend test files
+!backend/test_*.py
+!backend/functions/*/test_*.py

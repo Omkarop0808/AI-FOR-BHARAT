@@ -1,0 +1,179 @@
+{
+  "name": "codepartner-guardian",
+  "displayName": "CodePartner - AI Engineering Guardian",
+  "description": "AI-powered engineering mentor that detects time-waste patterns, predicts production failures, and provides multilingual voice explanations",
+  "version": "0.1.0",
+  "publisher": "codepartner",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Omkarop0808/AI-FOR-BHARAT.git"
+  },
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.70.0"
+  },
+  "categories": [
+    "Other",
+    "Machine Learning",
+    "Education"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "codepartner.startSession",
+        "title": "CodePartner: Start Coding Session"
+      },
+      {
+        "command": "codepartner.endSession",
+        "title": "CodePartner: End Coding Session"
+      },
+      {
+        "command": "codepartner.pauseSession",
+        "title": "CodePartner: Pause Coding Session"
+      },
+      {
+        "command": "codepartner.resumeSession",
+        "title": "CodePartner: Resume Coding Session"
+      },
+      {
+        "command": "codepartner.showRetrospective",
+        "title": "CodePartner: Show Session Retrospective"
+      },
+      {
+        "command": "codepartner.showLastRetrospective",
+        "title": "CodePartner: Show Last Session Retrospective"
+      },
+      {
+        "command": "codepartner.checkProduction",
+        "title": "CodePartner: Check Production Risks"
+      },
+      {
+        "command": "codepartner.showMetrics",
+        "title": "CodePartner: Show Session Metrics"
+      },
+      {
+        "command": "codepartner.testAudioPlayer",
+        "title": "CodePartner: Test Audio Player"
+      },
+      {
+        "command": "codepartner.explainSelectedCode",
+        "title": "CodePartner: Explain Selected Code"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "codepartner.explainSelectedCode",
+          "when": "editorHasSelection",
+          "group": "navigation@1"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "CodePartner Guardian",
+      "properties": {
+        "codepartner.apiEndpoint": {
+          "type": "string",
+          "default": "https://gh27761582.execute-api.ap-south-1.amazonaws.com/dev",
+          "description": "AWS API Gateway endpoint"
+        },
+        "codepartner.language": {
+          "type": "string",
+          "enum": [
+            "english",
+            "hindi",
+            "tamil",
+            "telugu"
+          ],
+          "default": "english",
+          "description": "Preferred language for voice explanations"
+        },
+        "codepartner.signalThreshold": {
+          "type": "number",
+          "default": 15,
+          "description": "Minutes before showing time-waste signal"
+        },
+        "codepartner.stuckThreshold": {
+          "type": "number",
+          "default": 10,
+          "description": "Minutes on same code before triggering stuck detection"
+        },
+        "codepartner.idleThreshold": {
+          "type": "number",
+          "default": 5,
+          "description": "Minutes of inactivity before considering user idle"
+        },
+        "codepartner.signalCooldown": {
+          "type": "number",
+          "default": 10,
+          "description": "Minutes between showing signals to avoid notification fatigue"
+        },
+        "codepartner.explanationStyle": {
+          "type": "string",
+          "enum": [
+            "teacher",
+            "expert",
+            "simple"
+          ],
+          "default": "teacher",
+          "description": "Explanation style: teacher (educational), expert (technical), simple (ELI5)"
+        },
+        "codepartner.explanationLanguage": {
+          "type": "string",
+          "enum": [
+            "english",
+            "hindi",
+            "tamil",
+            "telugu"
+          ],
+          "default": "english",
+          "description": "Language for AI explanations"
+        },
+        "codepartner.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable CodePartner monitoring"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "pretest": "npm run compile",
+    "lint": "eslint src --ext ts",
+    "test": "node ./out/test/runTest.js",
+    "test:jest": "jest",
+    "test:jest:watch": "jest --watch",
+    "test:jest:coverage": "jest --coverage",
+    "test:unit": "jest --testPathPatterns='\\.test\\.ts$' --testPathIgnorePatterns='property'",
+    "test:property": "jest --testPathPatterns='property.*\\.test\\.ts$'",
+    "test:integration": "jest --testPathPatterns='integration.*\\.test\\.ts$'",
+    "test:all": "npm run test:unit && npm run test:property && npm run test:integration"
+  },
+  "devDependencies": {
+    "@types/glob": "^8.1.0",
+    "@types/jest": "^30.0.0",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^18.x",
+    "@types/vscode": "^1.70.0",
+    "@typescript-eslint/eslint-plugin": "^5.x",
+    "@typescript-eslint/parser": "^5.x",
+    "@vscode/test-electron": "^2.5.2",
+    "eslint": "^8.x",
+    "fast-check": "^4.5.3",
+    "glob": "^13.0.6",
+    "jest": "^30.2.0",
+    "mocha": "^11.7.5",
+    "ts-jest": "^29.4.6",
+    "typescript": "^5.0.0"
+  },
+  "dependencies": {
+    "axios": "^1.6.0"
+  }
+}

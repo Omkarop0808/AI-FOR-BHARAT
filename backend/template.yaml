@@ -1,0 +1,594 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: 'CodePartner - AI Engineering Guardian - Serverless Backend'
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+    Description: Deployment environment
+
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: 1024
+    Runtime: python3.11
+    Environment:
+      Variables:
+        ENVIRONMENT: !Ref Environment
+        BEDROCK_MODEL_ID: us.anthropic.claude-sonnet-4-20250514-v1:0
+        BEDROCK_REGION: us-east-1
+        POLLY_REGION: us-east-1
+
+Resources:
+  # ============================================
+  # API GATEWAY
+  # ============================================
+  CodePartnerAPI:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub 'CodePartner-API-${Environment}'
+      StageName: !Ref Environment
+      # Auth: TEMPORARILY DISABLED FOR TESTING - RE-ENABLE AFTER DEMO
+      #   DefaultAuthorizer: CognitoAuthorizer
+      #   Authorizers:
+      #     CognitoAuthorizer:
+      #       UserPoolArn: !GetAtt UserPool.Arn
+      Cors:
+        AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
+        AllowHeaders: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+        AllowOrigin: "'*'"
+        MaxAge: "'600'"
+      TracingEnabled: true
+
+  # ============================================
+  # LAMBDA FUNCTIONS
+  # ============================================
+  
+  # Signal Detector Function
+  SignalDetectorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'CodePartner-SignalDetector-${Environment}'
+      CodeUri: functions/signal_detector/
+      Handler: handler.lambda_handler
+      Description: Detects time-wasting patterns and generates progressive signals
+      Environment:
+        Variables:
+          SIGNALS_TABLE: !Ref SignalsTable
+          SESSIONS_TABLE: !Ref SessionsTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SignalsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SessionsTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource: '*'
+      Events:
+        AnalyzeCode:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CodePartnerAPI
+            Path: /analyze
+            Method: post
+
+  # Production Predictor Function
+  ProductionPredictorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'CodePartner-ProductionPredictor-${Environment}'
+      CodeUri: functions/production_predictor/
+      Handler: handler.lambda_handler
+      Description: Predicts production failures and security risks
+      Environment:
+        Variables:
+          RISKS_TABLE: !Ref RisksTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RisksTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource: '*'
+      Events:
+        PredictRisks:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CodePartnerAPI
+            Path: /predict
+            Method: post
+
+  # Voice Explainer Function
+  VoiceExplainerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'CodePartner-VoiceExplainer-${Environment}'
+      CodeUri: functions/voice_explainer/
+      Handler: handler.lambda_handler
+      Description: Generates multilingual voice explanations
+      Timeout: 60
+      Environment:
+        Variables:
+          AUDIO_BUCKET: !Ref AudioBucket
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref AudioBucket
+        - Statement:
+            - Effect: Allow
+              Action:
+                - polly:SynthesizeSpeech
+                - bedrock:InvokeModel
+              Resource: '*'
+      Events:
+        GenerateExplanation:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CodePartnerAPI
+            Path: /explain
+            Method: post
+
+  # Context Analyzer Function
+  ContextAnalyzerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'CodePartner-ContextAnalyzer-${Environment}'
+      CodeUri: functions/context_analyzer/
+      Handler: handler.lambda_handler
+      Description: Analyzes codebase context and patterns
+      Environment:
+        Variables:
+          CONTEXT_TABLE: !Ref ContextTable
+          CONTEXT_BUCKET: !Ref ContextBucket
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ContextTable
+        - S3CrudPolicy:
+            BucketName: !Ref ContextBucket
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource: '*'
+      Events:
+        AnalyzeContext:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CodePartnerAPI
+            Path: /context/{projectId}
+            Method: get
+        AnalyzeContextPost:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CodePartnerAPI
+            Path: /context/{projectId}
+            Method: post
+
+  # Session Analyzer Function
+  SessionAnalyzerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'CodePartner-SessionAnalyzer-${Environment}'
+      CodeUri: functions/session_analyzer/
+      Handler: handler.lambda_handler
+      Description: Generates session retrospectives and insights
+      Environment:
+        Variables:
+          SESSIONS_TABLE: !Ref SessionsTable
+          SIGNALS_TABLE: !Ref SignalsTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SessionsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SignalsTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource: '*'
+      Events:
+        GetSession:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CodePartnerAPI
+            Path: /session/{sessionId}
+            Method: get
+        GetRetrospective:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CodePartnerAPI
+            Path: /session/retrospective
+            Method: post
+        SessionEndEvent:
+          Type: EventBridgeRule
+          Properties:
+            Pattern:
+              source:
+                - codepartner.sessions
+              detail-type:
+                - Session Ended
+
+  # Adaptive Mentor Function
+  AdaptiveMentorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'CodePartner-AdaptiveMentor-${Environment}'
+      CodeUri: functions/adaptive_mentor/
+      Handler: handler.lambda_handler
+      Description: Adapts guidance based on skill level
+      Environment:
+        Variables:
+          SKILLS_TABLE: !Ref SkillsTable
+          USERS_TABLE: !Ref UsersTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SkillsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource: '*'
+      Events:
+        GetProgress:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CodePartnerAPI
+            Path: /progress/{userId}
+            Method: get
+
+  # Feedback Function
+  FeedbackFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'CodePartner-Feedback-${Environment}'
+      CodeUri: functions/feedback/
+      Handler: handler.lambda_handler
+      Description: Collects user feedback on all features for system improvement
+      Environment:
+        Variables:
+          FEEDBACK_TABLE: !Ref FeedbackTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref FeedbackTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource: '*'
+      Events:
+        SubmitFeedback:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CodePartnerAPI
+            Path: /feedback
+            Method: post
+
+  # ============================================
+  # DYNAMODB TABLES
+  # ============================================
+  
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'CodePartner-Users-${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: email
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: email-index
+          KeySchema:
+            - AttributeName: email
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  SessionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'CodePartner-Sessions-${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: session_id
+          AttributeType: S
+        - AttributeName: start_time
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+        - AttributeName: session_id
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: start-time-index
+          KeySchema:
+            - AttributeName: user_id
+              KeyType: HASH
+            - AttributeName: start_time
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+
+  SignalsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'CodePartner-Signals-${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: session_id
+          AttributeType: S
+        - AttributeName: signal_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: session_id
+          KeyType: HASH
+        - AttributeName: signal_id
+          KeyType: RANGE
+
+  RisksTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'CodePartner-ProductionRisks-${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: risk_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+        - AttributeName: risk_id
+          KeyType: RANGE
+
+  SkillsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'CodePartner-Skills-${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: skill_area
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+        - AttributeName: skill_area
+          KeyType: RANGE
+
+  ContextTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'CodePartner-Context-${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: project_id
+          AttributeType: S
+        - AttributeName: context_type
+          AttributeType: S
+      KeySchema:
+        - AttributeName: project_id
+          KeyType: HASH
+        - AttributeName: context_type
+          KeyType: RANGE
+
+  FeedbackTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'CodePartner-Feedback-${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: feedback_id
+          AttributeType: S
+        - AttributeName: feedback_type
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+        - AttributeName: feedback_id
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: feedback-type-index
+          KeySchema:
+            - AttributeName: feedback_type
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+
+  # ============================================
+  # S3 BUCKETS
+  # ============================================
+  
+  AudioBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'codepartner-audio-${Environment}-${AWS::AccountId}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: DeleteOldAudio
+            Status: Enabled
+            ExpirationInDays: 7
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders:
+              - '*'
+            AllowedMethods:
+              - GET
+              - HEAD
+            AllowedOrigins:
+              - '*'
+            MaxAge: 3000
+
+  ContextBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'codepartner-context-${Environment}-${AWS::AccountId}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+
+  # ============================================
+  # COGNITO USER POOL
+  # ============================================
+  
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub 'CodePartner-Users-${Environment}'
+      AutoVerifiedAttributes:
+        - email
+      UsernameAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+      Schema:
+        - Name: email
+          Required: true
+          Mutable: false
+        - Name: preferred_language
+          AttributeDataType: String
+          Mutable: true
+        - Name: skill_level
+          AttributeDataType: String
+          Mutable: true
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub 'CodePartner-Client-${Environment}'
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      PreventUserExistenceErrors: ENABLED
+
+  # ============================================
+  # EVENTBRIDGE
+  # ============================================
+  
+  PatternDetectionRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub 'CodePartner-PatternDetection-${Environment}'
+      Description: Triggers pattern analysis every hour
+      ScheduleExpression: rate(1 hour)
+      State: ENABLED
+      Targets:
+        - Arn: !GetAtt SignalDetectorFunction.Arn
+          Id: PatternDetectorTarget
+
+  # ============================================
+  # SNS TOPICS
+  # ============================================
+  
+  PatternAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub 'CodePartner-PatternAlerts-${Environment}'
+      DisplayName: CodePartner Pattern Detection Alerts
+
+Outputs:
+  ApiGatewayUrl:
+    Description: API Gateway endpoint URL
+    Value: !Sub 'https://${CodePartnerAPI}.execute-api.${AWS::Region}.amazonaws.com/${Environment}'
+    Export:
+      Name: !Sub '${AWS::StackName}-ApiUrl'
+
+  UserPoolId:
+    Description: Cognito User Pool ID
+    Value: !Ref UserPool
+    Export:
+      Name: !Sub '${AWS::StackName}-UserPoolId'
+
+  UserPoolClientId:
+    Description: Cognito User Pool Client ID
+    Value: !Ref UserPoolClient
+    Export:
+      Name: !Sub '${AWS::StackName}-UserPoolClientId'
+
+  AudioBucketName:
+    Description: S3 bucket for audio files
+    Value: !Ref AudioBucket
+    Export:
+      Name: !Sub '${AWS::StackName}-AudioBucket'
+
+  ContextBucketName:
+    Description: S3 bucket for context cache
+    Value: !Ref ContextBucket
+    Export:
+      Name: !Sub '${AWS::StackName}-ContextBucket'
+
+  UsersTableName:
+    Description: DynamoDB Users table name
+    Value: !Ref UsersTable
+
+  SessionsTableName:
+    Description: DynamoDB Sessions table name
+    Value: !Ref SessionsTable
+
+  SignalsTableName:
+    Description: DynamoDB Signals table name
+    Value: !Ref SignalsTable
+
+  RisksTableName:
+    Description: DynamoDB Risks table name
+    Value: !Ref RisksTable
+
+  SkillsTableName:
+    Description: DynamoDB Skills table name
+    Value: !Ref SkillsTable
+
+  ContextTableName:
+    Description: DynamoDB Context table name
+    Value: !Ref ContextTable
+
+  FeedbackTableName:
+    Description: DynamoDB Feedback table name
+    Value: !Ref FeedbackTable
