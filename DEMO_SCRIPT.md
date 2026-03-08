@@ -2,6 +2,61 @@
 
 ---
 
+## DEMO PREP: Code to Type Before You Start
+
+Before the demo, create a file called `demo.js` in VS Code and type this **incomplete function** (this is what the audience sees when you open VS Code):
+
+```javascript
+// Student Grade Calculator - AI for Bharat Demo
+
+function calculateStudentGrade(marks) {
+  let total = 0;
+  for (let i = 0; i < marks.length; i++) {
+    total += marks[i];
+  }
+  let average = total / marks.length;
+
+  // TODO: I want to return the grade based on average
+  // but I'm not sure about the logic for Indian grading system
+  if (average >= 90) {
+    return "A+";
+  }
+  // ... stuck here, what are the other grade boundaries?
+}
+```
+
+Leave your cursor on the `// ... stuck here` line. This is the "stuck" state the audience sees.
+
+---
+
+Also create a second function below it (for the Voice Explanation demo):
+
+```javascript
+function findDuplicates(arr) {
+  const seen = new Set();
+  const duplicates = new Set();
+  for (const item of arr) {
+    if (seen.has(item)) {
+      duplicates.add(item);
+    }
+    seen.add(item);
+  }
+  return [...duplicates];
+}
+
+const students = [
+  { name: "Aarav", score: 85 },
+  { name: "Priya", score: 92 },
+  { name: "Rahul", score: 85 },
+  { name: "Devi", score: 78 },
+];
+
+const scores = students.map(s => s.score);
+console.log("Duplicate scores:", findDuplicates(scores));
+```
+
+---
+
 ## [0:00 - 0:30] Opening: Problem & Architecture
 
 **[SHOW: architecture diagram on screen]**
@@ -20,37 +75,39 @@ Here's our architecture: the VS Code extension captures real-time coding context
 
 ## [0:30 - 1:15] Live Demo: VS Code Extension
 
-**[OPEN VS Code with a half-written function visible]**
+**[SWITCH to VS Code - the `demo.js` file should be open with cursor on the "stuck" line]**
 
 "Let me show you the core feature - Get Help.
 
-I'm writing a function here, and I'm stuck on the logic.
+I'm writing a grade calculator function here. I've got the average calculation done, but I'm stuck on the grading boundaries for the Indian system.
+
+Watch what happens when I press one shortcut -
 
 **[PRESS Ctrl+Shift+H]**
 
-Watch what happens - the extension reads my code, understands I was trying to build a sorting function, and instantly tells me:
-- What I was doing
-- Whether my approach is correct
-- Exactly what to do next
-- And here's a completed code snippet I can insert with one click
+The extension captured my code, understood I was building a student grade calculator, and instantly tells me:
+- What I was doing - calculating grades based on average marks
+- My approach is correct - the loop and average logic are fine
+- Here's the exact next step - the complete Indian grading scale
+- And a finished code snippet I can insert with one click
 
-**[CLICK 'Insert at cursor' - code appears]**
+**[CLICK 'Insert at cursor' - the completed grade function appears]**
 
-This is not generic documentation search. This is real-time, context-aware mentorship inside the IDE.
+This is not Stack Overflow searching. This is real-time, context-aware mentorship inside the IDE.
 
-Now let me show Voice Explanation - I'll select this function
+Now Voice Explanation - I'll select this `findDuplicates` function
 
-**[SELECT code block, PRESS Ctrl+Shift+E]**
+**[SELECT the findDuplicates function, PRESS Ctrl+Shift+E]**
 
 **[VOICE STARTS READING]**
 
-It's now explaining this code in plain English, like a teacher would. Developers who think better in Hindi, Tamil, or Punjabi can switch the language and follow along in their mother tongue."
+It's now explaining this code like a teacher would - what a Set is, how the duplicate detection works, step by step. A developer in Patna or Coimbatore can switch to Hindi or Tamil and understand in their own language."
 
 ---
 
 ## [1:15 - 2:00] Live Demo: Web Dashboard
 
-**[OPEN web dashboard in browser]**
+**[SWITCH to browser - web dashboard]**
 
 "Now the web dashboard - this is where the learning journey lives.
 
@@ -98,10 +155,17 @@ Thank you."
 
 ---
 
-### Stage Notes
+## Stage Notes
 
-- Have VS Code open with a half-written JavaScript or Python function ready
+- Create `demo.js` with BOTH code blocks above before the demo starts
+- Place cursor on the `// ... stuck here` comment line
 - Have the web dashboard open in a browser tab, already logged in
-- Practice the keyboard shortcuts: Ctrl+Shift+H (Get Help), Ctrl+Shift+E (Voice Explanation)
-- Keep transitions smooth - have both windows ready side by side
+- Practice the keyboard shortcuts: **Ctrl+Shift+H** (Get Help), **Ctrl+Shift+E** (Voice Explanation)
+- Keep both windows ready side by side for quick switching
 - Speak naturally, not rushed. 3 minutes is enough if you're focused
+
+### Quick Reference - Keyboard Shortcuts
+| Feature | Windows/Linux | Mac |
+|---------|--------------|-----|
+| Get Help | Ctrl+Shift+H | Cmd+Shift+H |
+| Voice Explanation | Ctrl+Shift+E | Cmd+Shift+E |
