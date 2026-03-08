@@ -101,14 +101,14 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
-          className="w-full px-4 py-2 text-left border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white hover:bg-gray-50"
+          className="w-full px-4 py-2 text-left bg-slate-800 border border-slate-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent hover:bg-slate-700/50"
           aria-label={t('sessions.dateRange')}
           aria-expanded={isOpen}
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-2">
               <svg
-                className="w-5 h-5 text-gray-400"
+                className="w-5 h-5 text-slate-500"
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"
@@ -121,14 +121,14 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
                   d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
                 />
               </svg>
-              <span className={hasValue ? 'text-gray-900' : 'text-gray-500'}>
+              <span className={hasValue ? 'text-slate-200' : 'text-slate-500'}>
                 {hasValue
                   ? `${formatDate(value.start)} - ${formatDate(value.end)}`
                   : t('sessions.dateRange')}
               </span>
             </div>
             <svg
-              className={`w-5 h-5 text-gray-400 transition-transform ${
+              className={`w-5 h-5 text-slate-500 transition-transform ${
                 isOpen ? 'transform rotate-180' : ''
               }`}
               fill="none"
@@ -147,35 +147,35 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
         </button>
 
         {isOpen && (
-          <div className="absolute z-10 w-full mt-2 bg-white border border-gray-300 rounded-lg shadow-lg">
+          <div className="absolute z-10 w-full mt-2 bg-slate-800 border border-slate-600 rounded-lg">
             <div className="p-4 space-y-4">
               {/* Preset buttons */}
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => handlePreset('today')}
-                  className="px-3 py-2 text-sm text-gray-700 bg-gray-100 rounded hover:bg-gray-200"
+                  className="px-3 py-2 text-sm text-slate-300 bg-slate-700/50 rounded hover:bg-slate-700"
                 >
                   {t('dateTime.today')}
                 </button>
                 <button
                   type="button"
                   onClick={() => handlePreset('yesterday')}
-                  className="px-3 py-2 text-sm text-gray-700 bg-gray-100 rounded hover:bg-gray-200"
+                  className="px-3 py-2 text-sm text-slate-300 bg-slate-700/50 rounded hover:bg-slate-700"
                 >
                   {t('dateTime.yesterday')}
                 </button>
                 <button
                   type="button"
                   onClick={() => handlePreset('lastWeek')}
-                  className="px-3 py-2 text-sm text-gray-700 bg-gray-100 rounded hover:bg-gray-200"
+                  className="px-3 py-2 text-sm text-slate-300 bg-slate-700/50 rounded hover:bg-slate-700"
                 >
                   {t('dateTime.lastWeek')}
                 </button>
                 <button
                   type="button"
                   onClick={() => handlePreset('lastMonth')}
-                  className="px-3 py-2 text-sm text-gray-700 bg-gray-100 rounded hover:bg-gray-200"
+                  className="px-3 py-2 text-sm text-slate-300 bg-slate-700/50 rounded hover:bg-slate-700"
                 >
                   {t('dateTime.lastMonth')}
                 </button>
@@ -184,7 +184,7 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
               {/* Custom date inputs */}
               <div className="space-y-2">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label className="block text-sm font-medium text-slate-300 mb-1">
                     {t('dateTime.from')}
                   </label>
                   <input
@@ -193,11 +193,11 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
                     onChange={handleStartChange}
                     min={minDate ? formatDate(minDate) : undefined}
                     max={maxDate ? formatDate(maxDate) : undefined}
-                    className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-3 py-2 bg-slate-900 text-slate-200 border border-slate-600 rounded focus:outline-none focus:ring-2 focus:ring-teal-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label className="block text-sm font-medium text-slate-300 mb-1">
                     {t('dateTime.to')}
                   </label>
                   <input
@@ -206,24 +206,24 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
                     onChange={handleEndChange}
                     min={value.start ? formatDate(value.start) : minDate ? formatDate(minDate) : undefined}
                     max={maxDate ? formatDate(maxDate) : undefined}
-                    className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-3 py-2 bg-slate-900 text-slate-200 border border-slate-600 rounded focus:outline-none focus:ring-2 focus:ring-teal-500"
                   />
                 </div>
               </div>
 
               {/* Action buttons */}
-              <div className="flex justify-between pt-2 border-t">
+              <div className="flex justify-between pt-2 border-t border-slate-700/50">
                 <button
                   type="button"
                   onClick={handleClear}
-                  className="px-4 py-2 text-sm text-gray-700 hover:text-gray-900"
+                  className="px-4 py-2 text-sm text-slate-400 hover:text-slate-200"
                 >
                   {t('common.clear')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsOpen(false)}
-                  className="px-4 py-2 text-sm text-white bg-blue-600 rounded hover:bg-blue-700"
+                  className="px-4 py-2 text-sm text-white bg-teal-600 rounded hover:bg-teal-700"
                 >
                   {t('common.apply')}
                 </button>

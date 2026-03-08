@@ -62,6 +62,22 @@
       {
         "command": "codepartner.explainSelectedCode",
         "title": "CodePartner: Explain Selected Code"
+      },
+      {
+        "command": "codepartner.getHelp",
+        "title": "CodePartner: Get Help"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "codepartner.getHelp",
+        "key": "ctrl+shift+h",
+        "mac": "cmd+shift+h"
+      },
+      {
+        "command": "codepartner.explainSelectedCode",
+        "key": "ctrl+shift+e",
+        "mac": "cmd+shift+e"
       }
     ],
     "menus": {
@@ -78,7 +94,7 @@
       "properties": {
         "codepartner.apiEndpoint": {
           "type": "string",
-          "default": "https://gh27761582.execute-api.ap-south-1.amazonaws.com/dev",
+          "default": "https://9528pumax7.execute-api.us-east-1.amazonaws.com/dev",
           "description": "AWS API Gateway endpoint"
         },
         "codepartner.language": {
@@ -137,6 +153,11 @@
           "type": "boolean",
           "default": true,
           "description": "Enable CodePartner monitoring"
+        },
+        "codepartner.userToken": {
+          "type": "string",
+          "default": "",
+          "description": "Your AI for Bharat dashboard user token. Paste this from your web dashboard Settings page to sync activity."
         }
       }
     }

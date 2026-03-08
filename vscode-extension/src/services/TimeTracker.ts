@@ -706,7 +706,7 @@ export class TimeTracker {
 
         // Update current state time before collecting data
         this.updateStateTime();
-        
+
         const now = Date.now();
         const duration = now - this.sessionStartTime;
 
@@ -728,10 +728,99 @@ export class TimeTracker {
             fileChanges,
             signals_received: this.interventions,
             signals_accepted: this.learningMoments,
-            risks_detected: 0, // This will be updated by the production predictor
-            risks_fixed: 0, // This will be updated by the production predictor
+            risks_detected: 0,
+            risks_fixed: 0,
             patterns,
             timeWasted: this.stuckTime + this.idleTime
+        };
+    }
+
+    /**
+     * Get detailed session activity summary for retrospective
+     */
+    getDetailedSessionSummary(): {
+        filesWorkedOn: Array<{ file: string; timeSpent: number; editCount: number }>;
+        repetitivePatterns: Array<{ file: string; line: number; edits: number; description: string }>;
+        functionChanges: Array<{ file: string; functionName: string; changeCount: number }>;
+        stuckMoments: Array<{ file: string; duration: number; pattern: string }>;
+        totalEdits: number;
+        uniqueFilesCount: number;
+        contextSwitches: number;
+        debugSessions: number;
+    } {
+        const now = Date.now();
+
+        // Files worked on with time and edit counts
+        const fileEdits = new Map<string, number>();
+        for (const activity of this.activities) {
+            if (activity.filePath && (activity.type === 'typing' || activity.type === 'file_change')) {
+                fileEdits.set(activity.filePath, (fileEdits.get(activity.filePath) || 0) + 1);
+            }
+        }
+
+        const filesWorkedOn = Array.from(this.fileTimeMap.entries()).map(([file, timeSpent]) => ({
+            file: file.replace(/\\/g, '/').split('/').slice(-3).join('/'), // Show last 3 path segments
+            timeSpent,
+            editCount: fileEdits.get(file) || 0
+        })).sort((a, b) => b.timeSpent - a.timeSpent);
+
+        // Repetitive patterns (editing same lines multiple times)
+        const repetitivePatterns = Array.from(this.editPatterns.entries())
+            .filter(([, p]) => p.editCount >= 3)
+            .map(([, p]) => ({
+                file: p.filePath.replace(/\\/g, '/').split('/').slice(-2).join('/'),
+                line: p.lineNumber,
+                edits: p.editCount,
+                description: p.editCount >= 10
+                    ? `Edited line ${p.lineNumber} ${p.editCount} times - may indicate you were stuck here`
+                    : `Line ${p.lineNumber} edited ${p.editCount} times`
+            }))
+            .sort((a, b) => b.edits - a.edits)
+            .slice(0, 10);
+
+        // Function changes tracking (from file_change activities)
+        const functionChanges: Array<{ file: string; functionName: string; changeCount: number }> = [];
+
+        // Stuck moments
+        const stuckMoments: Array<{ file: string; duration: number; pattern: string }> = [];
+        // Check for periods where user was in 'stuck' state
+        let stuckStart = 0;
+        let stuckFile = '';
+        for (const activity of this.activities) {
+            if (activity.type === 'idle' && stuckStart === 0) {
+                stuckStart = activity.timestamp;
+                stuckFile = activity.filePath || 'unknown';
+            } else if (activity.type !== 'idle' && stuckStart > 0) {
+                const stuckDuration = activity.timestamp - stuckStart;
+                if (stuckDuration > 60000) { // More than 1 minute
+                    stuckMoments.push({
+                        file: stuckFile.replace(/\\/g, '/').split('/').slice(-2).join('/'),
+                        duration: stuckDuration,
+                        pattern: stuckDuration > 300000 ? 'Long idle period' : 'Brief pause'
+                    });
+                }
+                stuckStart = 0;
+            }
+        }
+
+        // Context switches
+        const contextSwitches = this.activities.filter(a => a.type === 'file_change').length;
+
+        // Debug sessions
+        const debugSessions = this.debugCycles.length;
+
+        // Total edits
+        const totalEdits = this.activities.filter(a => a.type === 'typing').length;
+
+        return {
+            filesWorkedOn,
+            repetitivePatterns,
+            functionChanges,
+            stuckMoments,
+            totalEdits,
+            uniqueFilesCount: this.fileTimeMap.size,
+            contextSwitches,
+            debugSessions
         };
     }
 

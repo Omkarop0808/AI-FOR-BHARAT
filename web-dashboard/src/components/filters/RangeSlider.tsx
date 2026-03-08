@@ -77,12 +77,12 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
     <div className={`space-y-4 ${className}`}>
       {/* Label and reset button */}
       <div className="flex items-center justify-between">
-        {label && <label className="text-sm font-medium text-gray-700">{label}</label>}
+        {label && <label className="text-sm font-medium text-slate-300">{label}</label>}
         {!isDefault && (
           <button
             type="button"
             onClick={handleReset}
-            className="text-sm text-blue-600 hover:text-blue-700"
+            className="text-sm text-teal-400 hover:text-teal-300"
           >
             {t('common.clear')}
           </button>
@@ -90,20 +90,20 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
       </div>
 
       {/* Value display */}
-      <div className="flex items-center justify-between text-sm text-gray-600">
+      <div className="flex items-center justify-between text-sm text-slate-400">
         <span className="font-medium">{formatValue(localValue.min)}</span>
-        <span className="text-gray-400">-</span>
+        <span className="text-slate-600">-</span>
         <span className="font-medium">{formatValue(localValue.max)}</span>
       </div>
 
       {/* Slider container */}
       <div className="relative pt-2 pb-6">
         {/* Track background */}
-        <div className="absolute w-full h-2 bg-gray-200 rounded-full top-2"></div>
+        <div className="absolute w-full h-2 bg-slate-700/50 rounded-full top-2"></div>
 
         {/* Active track */}
         <div
-          className="absolute h-2 bg-blue-600 rounded-full top-2"
+          className="absolute h-2 bg-teal-500 rounded-full top-2"
           style={{
             left: `${minPercent}%`,
             right: `${100 - maxPercent}%`,
@@ -138,7 +138,7 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
 
         {/* Min value label */}
         <div
-          className="absolute text-xs text-gray-600 transform -translate-x-1/2 top-6"
+          className="absolute text-xs text-slate-400 transform -translate-x-1/2 top-6"
           style={{ left: `${minPercent}%` }}
         >
           {formatValue(localValue.min)}
@@ -146,7 +146,7 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
 
         {/* Max value label */}
         <div
-          className="absolute text-xs text-gray-600 transform -translate-x-1/2 top-6"
+          className="absolute text-xs text-slate-400 transform -translate-x-1/2 top-6"
           style={{ left: `${maxPercent}%` }}
         >
           {formatValue(localValue.max)}
@@ -154,7 +154,7 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
       </div>
 
       {/* Min/Max labels */}
-      <div className="flex items-center justify-between text-xs text-gray-500">
+      <div className="flex items-center justify-between text-xs text-slate-500">
         <span>{formatValue(min)}</span>
         <span>{formatValue(max)}</span>
       </div>
@@ -165,30 +165,30 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
           width: 20px;
           height: 20px;
           border-radius: 50%;
-          background: white;
-          border: 2px solid #2563eb;
+          background: #1e293b;
+          border: 2px solid #14b8a6;
           cursor: pointer;
           pointer-events: all;
-          box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+          box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
         }
 
         .range-slider-thumb::-moz-range-thumb {
           width: 20px;
           height: 20px;
           border-radius: 50%;
-          background: white;
-          border: 2px solid #2563eb;
+          background: #1e293b;
+          border: 2px solid #14b8a6;
           cursor: pointer;
           pointer-events: all;
-          box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+          box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
         }
 
         .range-slider-thumb::-webkit-slider-thumb:hover {
-          background: #eff6ff;
+          background: #334155;
         }
 
         .range-slider-thumb::-moz-range-thumb:hover {
-          background: #eff6ff;
+          background: #334155;
         }
 
         .range-slider-thumb:focus {
@@ -196,11 +196,11 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
         }
 
         .range-slider-thumb:focus::-webkit-slider-thumb {
-          box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+          box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.3);
         }
 
         .range-slider-thumb:focus::-moz-range-thumb {
-          box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+          box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.3);
         }
       `}</style>
     </div>

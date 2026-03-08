@@ -14,8 +14,8 @@ class BedrockClient:
     """Client for AWS Bedrock Claude 3 Sonnet model"""
     
     def __init__(self):
-        self.client = boto3.client('bedrock-runtime', region_name=os.environ.get('BEDROCK_REGION', 'ap-south-1'))
-        self.model_id = os.environ.get('BEDROCK_MODEL_ID', 'arn:aws:bedrock:ap-south-1:825979908576:inference-profile/apac.anthropic.claude-3-sonnet-20240229-v1:0')
+        self.client = boto3.client('bedrock-runtime', region_name=os.environ.get('BEDROCK_REGION', 'us-east-1'))
+        self.model_id = os.environ.get('BEDROCK_MODEL_ID', 'us.anthropic.claude-sonnet-4-20250514-v1:0')
     
     def invoke_model(self, prompt: str, system_prompt: Optional[str] = None, max_tokens: int = 2000) -> Dict:
         """

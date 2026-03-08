@@ -13,8 +13,8 @@ import difflib
 
 import boto3
 
-dynamodb = boto3.resource('dynamodb', region_name=os.environ.get('AWS_REGION', 'ap-south-1'))
-s3_client = boto3.client('s3', region_name=os.environ.get('AWS_REGION', 'ap-south-1'))
+dynamodb = boto3.resource('dynamodb', region_name=os.environ.get('AWS_REGION', 'us-east-1'))
+s3_client = boto3.client('s3', region_name=os.environ.get('AWS_REGION', 'us-east-1'))
 
 CONTEXT_TABLE = os.environ.get('CONTEXT_TABLE', 'CodePartner-Context-dev')
 CONTEXT_BUCKET = os.environ.get('CONTEXT_BUCKET', 'codepartner-context-dev')

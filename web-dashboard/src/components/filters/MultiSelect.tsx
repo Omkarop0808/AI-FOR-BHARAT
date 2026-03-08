@@ -11,6 +11,7 @@ interface MultiSelectProps {
   value: string[]
   onChange: (selected: string[]) => void
   placeholder?: string
+  label?: string
   className?: string
   maxHeight?: string
 }
@@ -81,22 +82,22 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="w-full px-4 py-2 text-left border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white hover:bg-gray-50"
+        className="w-full px-4 py-2 text-left bg-slate-800 border border-slate-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent hover:bg-slate-700/50"
         aria-label={placeholder || t('common.filter')}
         aria-expanded={isOpen}
       >
         <div className="flex items-center justify-between">
-          <span className={value.length > 0 ? 'text-gray-900' : 'text-gray-500'}>
+          <span className={value.length > 0 ? 'text-slate-200' : 'text-slate-500'}>
             {getDisplayText()}
           </span>
           <div className="flex items-center space-x-2">
             {value.length > 0 && (
-              <span className="px-2 py-1 text-xs font-medium text-blue-600 bg-blue-100 rounded-full">
+              <span className="px-2 py-1 text-xs font-medium text-teal-400 bg-teal-900/30 rounded-full">
                 {value.length}
               </span>
             )}
             <svg
-              className={`w-5 h-5 text-gray-400 transition-transform ${
+              className={`w-5 h-5 text-slate-500 transition-transform ${
                 isOpen ? 'transform rotate-180' : ''
               }`}
               fill="none"
@@ -117,22 +118,22 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
 
       {isOpen && (
         <div
-          className="absolute z-10 w-full mt-2 bg-white border border-gray-300 rounded-lg shadow-lg"
+          className="absolute z-10 w-full mt-2 bg-slate-800 border border-slate-600 rounded-lg"
           style={{ maxHeight }}
         >
           {/* Select/Deselect all buttons */}
-          <div className="flex justify-between p-2 border-b border-gray-200">
+          <div className="flex justify-between p-2 border-b border-slate-700/50">
             <button
               type="button"
               onClick={handleSelectAll}
-              className="px-3 py-1 text-sm text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded"
+              className="px-3 py-1 text-sm text-teal-400 hover:text-teal-300 hover:bg-teal-900/30 rounded"
             >
               {t('common.selectAll')}
             </button>
             <button
               type="button"
               onClick={handleDeselectAll}
-              className="px-3 py-1 text-sm text-gray-600 hover:text-gray-700 hover:bg-gray-50 rounded"
+              className="px-3 py-1 text-sm text-slate-400 hover:text-slate-300 hover:bg-slate-700/50 rounded"
             >
               {t('common.deselectAll')}
             </button>
@@ -145,26 +146,26 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
               return (
                 <label
                   key={option.value}
-                  className="flex items-center px-4 py-2 hover:bg-gray-50 cursor-pointer"
+                  className="flex items-center px-4 py-2 hover:bg-slate-700/50 cursor-pointer"
                 >
                   <input
                     type="checkbox"
                     checked={isSelected}
                     onChange={() => handleToggle(option.value)}
-                    className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                    className="w-4 h-4 text-teal-600 bg-slate-800 border-slate-600 rounded focus:ring-teal-500"
                   />
-                  <span className="ml-3 text-sm text-gray-700">{option.label}</span>
+                  <span className="ml-3 text-sm text-slate-300">{option.label}</span>
                 </label>
               )
             })}
           </div>
 
           {/* Apply button */}
-          <div className="p-2 border-t border-gray-200">
+          <div className="p-2 border-t border-slate-700/50">
             <button
               type="button"
               onClick={() => setIsOpen(false)}
-              className="w-full px-4 py-2 text-sm text-white bg-blue-600 rounded hover:bg-blue-700"
+              className="w-full px-4 py-2 text-sm text-white bg-teal-600 rounded hover:bg-teal-700"
             >
               {t('common.apply')}
             </button>

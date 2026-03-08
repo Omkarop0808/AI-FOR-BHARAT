@@ -129,6 +129,9 @@ export class SessionManager {
             }
         }
 
+        // Get detailed summary BEFORE ending session (must be while session is still active)
+        const detailedSummary = this.timeTracker.getDetailedSessionSummary();
+
         // Stop tracking (Requirement 22.5)
         this.timeTracker.endSession();
         this.fileMonitor.stop();
@@ -136,35 +139,34 @@ export class SessionManager {
         // Send session data and generate retrospective (Requirement 22.5)
         try {
             const sessionData = this.timeTracker.getSessionData();
-            
+
             if (sessionData) {
                 // Show progress message
                 vscode.window.showInformationMessage('Generating session retrospective...');
-                
+
                 try {
                     // Send session data to backend and get retrospective
                     const retrospective = await this.guardianAPI.getSessionRetrospective(sessionData);
-                    
+
                     // Store retrospective for later retrieval
-                    this.lastRetrospective = retrospective;
-                    await this.context.workspaceState.update('lastRetrospective', retrospective);
-                    
+                    this.lastRetrospective = { ...retrospective, detailedSummary };
+                    await this.context.workspaceState.update('lastRetrospective', this.lastRetrospective);
+
                     // Display retrospective in a webview
-                    await this.showRetrospective(retrospective);
+                    await this.showRetrospective(this.lastRetrospective);
                 } catch (apiError) {
                     console.error('API failed to generate retrospective:', apiError);
-                    
+
                     // Generate fallback retrospective from local session data
                     const fallbackRetrospective = this.generateFallbackRetrospective(sessionData);
-                    
+                    const enriched = { ...fallbackRetrospective, detailedSummary };
+
                     // Store fallback retrospective
-                    this.lastRetrospective = fallbackRetrospective;
-                    await this.context.workspaceState.update('lastRetrospective', fallbackRetrospective);
-                    
+                    this.lastRetrospective = enriched;
+                    await this.context.workspaceState.update('lastRetrospective', enriched);
+
                     // Display fallback retrospective
-                    await this.showRetrospective(fallbackRetrospective);
-                    
-                    vscode.window.showWarningMessage('Using local retrospective (API unavailable)');
+                    await this.showRetrospective(enriched);
                 }
             }
         } catch (error) {
@@ -176,7 +178,14 @@ export class SessionManager {
         this.sessionId = null;
         this.updateStatusBar();
 
-        vscode.window.showInformationMessage('Session ended.');
+        // Show notification to view retrospective
+        const viewAction = await vscode.window.showInformationMessage(
+            'Session ended! Your retrospective summary is ready.',
+            'View Retrospective'
+        );
+        if (viewAction === 'View Retrospective' && this.lastRetrospective) {
+            await this.showRetrospective(this.lastRetrospective);
+        }
     }
 
     /**
@@ -208,16 +217,16 @@ export class SessionManager {
      * Generate fallback retrospective from session data when API fails
      */
     private generateFallbackRetrospective(sessionData: any): any {
-        const duration_ms = sessionData.duration || 0;
+        const duration_ms = sessionData.duration_ms || 0;
         const duration_hours = Math.floor(duration_ms / (1000 * 60 * 60));
         const duration_minutes = Math.floor((duration_ms / (1000 * 60)) % 60);
         const duration_str = `${duration_hours}h ${duration_minutes}m`;
-        
+
         // Calculate productivity metrics
-        const productiveTime = sessionData.productiveTime || 0;
-        const debuggingTime = sessionData.debuggingTime || 0;
-        const stuckTime = sessionData.stuckTime || 0;
-        const idleTime = sessionData.idleTime || 0;
+        const productiveTime = sessionData.productive_time_ms || 0;
+        const debuggingTime = sessionData.debugging_time_ms || 0;
+        const stuckTime = sessionData.stuck_time_ms || 0;
+        const idleTime = sessionData.idle_time_ms || 0;
         
         const totalActiveTime = productiveTime + debuggingTime + stuckTime;
         const productivityScore = totalActiveTime > 0 
@@ -367,7 +376,7 @@ export class SessionManager {
     }
 
     /**
-     * Generate HTML for retrospective display
+     * Generate HTML for retrospective display - comprehensive session summary
      */
     private getRetrospectiveHtml(retrospective: any): string {
         const summary = retrospective.retrospective?.summary || {};
@@ -376,6 +385,50 @@ export class SessionManager {
         const improvementAreas = retrospective.retrospective?.improvement_areas || [];
         const recommendations = retrospective.retrospective?.recommendations || [];
         const growthMetrics = retrospective.retrospective?.growth_metrics || {};
+        const detailed = retrospective.detailedSummary || {};
+
+        // Format time helper
+        const formatTime = (ms: number) => {
+            if (!ms || ms <= 0) return '< 1m';
+            const mins = Math.floor(ms / 60000);
+            const hrs = Math.floor(mins / 60);
+            const remainMins = mins % 60;
+            return hrs > 0 ? `${hrs}h ${remainMins}m` : `${mins}m`;
+        };
+
+        // Files section
+        const filesHTML = detailed.filesWorkedOn && detailed.filesWorkedOn.length > 0
+            ? detailed.filesWorkedOn.map((f: any) => `
+                <tr>
+                    <td style="padding: 8px 12px; border-bottom: 1px solid #333;"><code>${f.file}</code></td>
+                    <td style="padding: 8px 12px; border-bottom: 1px solid #333; text-align: center;">${formatTime(f.timeSpent)}</td>
+                    <td style="padding: 8px 12px; border-bottom: 1px solid #333; text-align: center;">${f.editCount}</td>
+                </tr>`).join('')
+            : '<tr><td colspan="3" style="padding: 12px; text-align: center; color: #858585;">No file activity recorded</td></tr>';
+
+        // Repetitive patterns section
+        const patternsHTML = detailed.repetitivePatterns && detailed.repetitivePatterns.length > 0
+            ? detailed.repetitivePatterns.map((p: any) => `
+                <div class="pattern-item ${p.edits >= 10 ? 'pattern-warning' : ''}">
+                    <span class="pattern-icon">${p.edits >= 10 ? '🔴' : p.edits >= 5 ? '🟡' : '🟢'}</span>
+                    <div>
+                        <strong>${p.file}:${p.line}</strong> - ${p.edits} edits
+                        <div style="font-size: 0.85em; opacity: 0.8; margin-top: 4px;">${p.description}</div>
+                    </div>
+                </div>`).join('')
+            : '<div style="color: #858585; padding: 10px;">No repetitive patterns detected - good job!</div>';
+
+        // Stuck moments section
+        const stuckHTML = detailed.stuckMoments && detailed.stuckMoments.length > 0
+            ? detailed.stuckMoments.map((s: any) => `
+                <div class="stuck-item">
+                    <span>⏸️</span>
+                    <div>
+                        <strong>${s.file}</strong> - paused for ${formatTime(s.duration)}
+                        <div style="font-size: 0.85em; opacity: 0.7;">${s.pattern}</div>
+                    </div>
+                </div>`).join('')
+            : '<div style="color: #858585; padding: 10px;">No stuck moments detected</div>';
 
         return `<!DOCTYPE html>
 <html lang="en">
@@ -385,170 +438,196 @@ export class SessionManager {
     <title>Session Retrospective</title>
     <style>
         body {
-            font-family: var(--vscode-font-family);
-            color: var(--vscode-foreground);
-            background-color: var(--vscode-editor-background);
-            padding: 20px;
-            line-height: 1.6;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            color: #d4d4d4;
+            background: #1e1e1e;
+            padding: 30px;
+            line-height: 1.7;
+            max-width: 900px;
+            margin: 0 auto;
         }
-        h1 {
-            color: var(--vscode-textLink-foreground);
-            border-bottom: 2px solid var(--vscode-textLink-foreground);
-            padding-bottom: 10px;
-        }
-        h2 {
-            color: var(--vscode-textLink-activeForeground);
-            margin-top: 30px;
-        }
+        h1 { color: #4ec9b0; border-bottom: 2px solid #4ec9b0; padding-bottom: 12px; font-size: 28px; }
+        h2 { color: #569cd6; margin-top: 35px; font-size: 20px; }
         .summary-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 15px;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 12px;
             margin: 20px 0;
         }
         .metric-card {
-            background-color: var(--vscode-editor-inactiveSelectionBackground);
-            padding: 15px;
-            border-radius: 5px;
-            border-left: 4px solid var(--vscode-textLink-foreground);
+            background: #252526;
+            padding: 18px;
+            border-radius: 8px;
+            border-left: 4px solid #4ec9b0;
+            text-align: center;
         }
-        .metric-label {
-            font-size: 0.9em;
-            opacity: 0.8;
-            margin-bottom: 5px;
+        .metric-label { font-size: 0.85em; color: #858585; margin-bottom: 6px; }
+        .metric-value { font-size: 2em; font-weight: bold; color: #e0e0e0; }
+        .stats-row {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 10px;
+            margin: 15px 0;
         }
-        .metric-value {
-            font-size: 1.8em;
-            font-weight: bold;
+        .stat-item {
+            background: #2d2d30;
+            padding: 12px;
+            border-radius: 6px;
+            text-align: center;
         }
+        .stat-item .stat-number { font-size: 1.6em; font-weight: bold; color: #4ec9b0; }
+        .stat-item .stat-label { font-size: 0.8em; color: #858585; margin-top: 4px; }
         .time-bar {
             height: 30px;
-            background-color: var(--vscode-editor-inactiveSelectionBackground);
-            border-radius: 5px;
+            background: #3c3c3c;
+            border-radius: 8px;
             overflow: hidden;
             display: flex;
-            margin: 10px 0;
+            margin: 12px 0;
         }
         .time-segment {
             display: flex;
             align-items: center;
             justify-content: center;
             color: white;
-            font-size: 0.85em;
-            font-weight: bold;
+            font-size: 0.8em;
+            font-weight: 600;
+            min-width: 30px;
         }
-        .productive { background-color: #4caf50; }
-        .debugging { background-color: #ff9800; }
-        .stuck { background-color: #f44336; }
-        .idle { background-color: #9e9e9e; }
-        .achievement {
-            background-color: var(--vscode-editor-inactiveSelectionBackground);
-            padding: 12px;
-            margin: 10px 0;
-            border-radius: 5px;
-            border-left: 4px solid #4caf50;
-        }
-        .achievement-icon {
-            font-size: 1.5em;
-            margin-right: 10px;
-        }
-        .improvement {
-            background-color: var(--vscode-editor-inactiveSelectionBackground);
-            padding: 12px;
-            margin: 10px 0;
-            border-radius: 5px;
-            border-left: 4px solid #ff9800;
-        }
-        .recommendation {
-            background-color: var(--vscode-editor-inactiveSelectionBackground);
-            padding: 12px;
-            margin: 10px 0;
-            border-radius: 5px;
-            border-left: 4px solid #2196f3;
-        }
-        .stars {
-            color: #ffc107;
-            font-size: 1.2em;
-        }
-        .growth-metric {
-            margin: 15px 0;
-            padding: 10px;
-            background-color: var(--vscode-editor-inactiveSelectionBackground);
-            border-radius: 5px;
-        }
-        .trend-improving { color: #4caf50; }
-        .trend-declining { color: #f44336; }
-        .trend-stable { color: #9e9e9e; }
+        .productive { background: #4caf50; }
+        .debugging { background: #ff9800; }
+        .stuck { background: #f44336; }
+        .idle { background: #666; }
+        .legend { display: flex; gap: 20px; margin: 10px 0; font-size: 0.9em; flex-wrap: wrap; }
+        table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+        th { background: #2d2d30; padding: 10px 12px; text-align: left; font-weight: 600; color: #4ec9b0; border-bottom: 2px solid #4ec9b0; }
+        code { background: #3c3c3c; padding: 2px 6px; border-radius: 3px; font-size: 0.9em; color: #ce9178; }
+        .achievement { background: #252526; padding: 14px; margin: 8px 0; border-radius: 6px; border-left: 4px solid #4caf50; display: flex; align-items: center; gap: 12px; }
+        .improvement { background: #252526; padding: 14px; margin: 8px 0; border-radius: 6px; border-left: 4px solid #ff9800; }
+        .recommendation { background: #252526; padding: 14px; margin: 8px 0; border-radius: 6px; border-left: 4px solid #569cd6; }
+        .pattern-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px; margin: 6px 0; background: #2d2d30; border-radius: 6px; }
+        .pattern-warning { border-left: 3px solid #f44336; }
+        .stuck-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px; margin: 6px 0; background: #2d2d30; border-radius: 6px; border-left: 3px solid #ff9800; }
+        .section-card { background: #252526; border-radius: 8px; padding: 20px; margin: 15px 0; }
+        a { color: #569cd6; }
     </style>
 </head>
 <body>
-    <h1>🎯 Session Retrospective</h1>
-    
+    <h1>Session Retrospective</h1>
+
     <div class="summary-grid">
         <div class="metric-card">
             <div class="metric-label">Duration</div>
             <div class="metric-value">${summary.duration || 'N/A'}</div>
         </div>
-        <div class="metric-card">
-            <div class="metric-label">Productivity Score</div>
-            <div class="metric-value">${summary.productivity_score || 0}/100</div>
+        <div class="metric-card" style="border-left-color: ${(summary.productivity_score || 0) >= 70 ? '#4caf50' : (summary.productivity_score || 0) >= 40 ? '#ff9800' : '#f44336'}">
+            <div class="metric-label">Productivity</div>
+            <div class="metric-value">${summary.productivity_score || 0}%</div>
         </div>
-        <div class="metric-card">
-            <div class="metric-label">Focus Score</div>
-            <div class="metric-value">${summary.focus_score || 0}/100</div>
+        <div class="metric-card" style="border-left-color: #569cd6">
+            <div class="metric-label">Focus</div>
+            <div class="metric-value">${summary.focus_score || 0}%</div>
         </div>
-        <div class="metric-card">
-            <div class="metric-label">Efficiency Score</div>
-            <div class="metric-value">${summary.efficiency_score || 0}/100</div>
+        <div class="metric-card" style="border-left-color: #c586c0">
+            <div class="metric-label">Efficiency</div>
+            <div class="metric-value">${summary.efficiency_score || 0}%</div>
         </div>
     </div>
 
-    <h2>⏱️ Time Allocation</h2>
+    <div class="stats-row">
+        <div class="stat-item">
+            <div class="stat-number">${detailed.totalEdits || 0}</div>
+            <div class="stat-label">Total Edits</div>
+        </div>
+        <div class="stat-item">
+            <div class="stat-number">${detailed.uniqueFilesCount || 0}</div>
+            <div class="stat-label">Files Worked</div>
+        </div>
+        <div class="stat-item">
+            <div class="stat-number">${detailed.contextSwitches || 0}</div>
+            <div class="stat-label">File Switches</div>
+        </div>
+        <div class="stat-item">
+            <div class="stat-number">${detailed.debugSessions || 0}</div>
+            <div class="stat-label">Debug Sessions</div>
+        </div>
+    </div>
+
+    <h2>Time Allocation</h2>
     <div class="time-bar">
         ${timeAllocation.productive ? `<div class="time-segment productive" style="width: ${timeAllocation.productive}%">${timeAllocation.productive}%</div>` : ''}
         ${timeAllocation.debugging ? `<div class="time-segment debugging" style="width: ${timeAllocation.debugging}%">${timeAllocation.debugging}%</div>` : ''}
         ${timeAllocation.stuck ? `<div class="time-segment stuck" style="width: ${timeAllocation.stuck}%">${timeAllocation.stuck}%</div>` : ''}
         ${timeAllocation.idle ? `<div class="time-segment idle" style="width: ${timeAllocation.idle}%">${timeAllocation.idle}%</div>` : ''}
     </div>
-    <div style="display: flex; gap: 20px; margin-top: 10px; font-size: 0.9em;">
+    <div class="legend">
         <span>🟢 Productive: ${timeAllocation.productive || 0}%</span>
         <span>🟠 Debugging: ${timeAllocation.debugging || 0}%</span>
         <span>🔴 Stuck: ${timeAllocation.stuck || 0}%</span>
         <span>⚪ Idle: ${timeAllocation.idle || 0}%</span>
     </div>
 
+    <h2>Files You Worked On</h2>
+    <div class="section-card">
+        <table>
+            <thead>
+                <tr>
+                    <th>File</th>
+                    <th style="text-align: center;">Time Spent</th>
+                    <th style="text-align: center;">Edits</th>
+                </tr>
+            </thead>
+            <tbody>
+                ${filesHTML}
+            </tbody>
+        </table>
+    </div>
+
+    <h2>Repetitive Edit Patterns</h2>
+    <div class="section-card">
+        <p style="color: #858585; font-size: 0.9em; margin-top: 0;">Lines you edited multiple times - may indicate areas where you were struggling:</p>
+        ${patternsHTML}
+    </div>
+
+    <h2>Pause / Stuck Moments</h2>
+    <div class="section-card">
+        ${stuckHTML}
+    </div>
+
     ${achievements.length > 0 ? `
-    <h2>🏆 Achievements</h2>
+    <h2>Achievements</h2>
     ${achievements.map((a: any) => `
         <div class="achievement">
-            <span class="achievement-icon">${a.icon || '✨'}</span>
-            <strong>${a.title}</strong>
-            <p>${a.description}</p>
+            <span style="font-size: 1.5em;">${a.icon || '✨'}</span>
+            <div>
+                <strong>${a.title}</strong>
+                <div style="font-size: 0.9em; opacity: 0.8;">${a.description}</div>
+            </div>
         </div>
     `).join('')}
     ` : ''}
 
     ${improvementAreas.length > 0 ? `
-    <h2>📈 Areas for Improvement</h2>
+    <h2>Areas for Improvement</h2>
     ${improvementAreas.map((area: any) => `
         <div class="improvement">
-            <strong>${area.area}</strong> <span style="opacity: 0.7;">(${area.priority} priority)</span>
-            <p>${area.description}</p>
+            <strong>${area.area}</strong> <span style="color: ${area.priority === 'high' ? '#f44336' : '#ff9800'}; font-size: 0.85em;">(${area.priority} priority)</span>
+            <div style="margin-top: 6px;">${area.description}</div>
         </div>
     `).join('')}
     ` : ''}
 
     ${recommendations.length > 0 ? `
-    <h2>💡 Recommendations</h2>
+    <h2>Recommendations</h2>
     ${recommendations.map((rec: any) => `
         <div class="recommendation">
             <strong>${rec.title}</strong>
-            <p>${rec.description}</p>
+            <div style="margin-top: 6px;">${rec.description}</div>
             ${rec.resources && rec.resources.length > 0 ? `
-                <div style="margin-top: 10px;">
-                    <strong>Resources:</strong>
-                    <ul>
-                        ${rec.resources.map((r: string) => `<li><a href="${r}" style="color: var(--vscode-textLink-foreground);">${r}</a></li>`).join('')}
+                <div style="margin-top: 8px;">
+                    <strong style="font-size: 0.85em;">Resources:</strong>
+                    <ul style="margin: 5px 0;">
+                        ${rec.resources.map((r: string) => `<li><a href="${r}">${r}</a></li>`).join('')}
                     </ul>
                 </div>
             ` : ''}
@@ -557,13 +636,15 @@ export class SessionManager {
     ` : ''}
 
     ${Object.keys(growthMetrics).length > 0 ? `
-    <h2>📊 Growth Metrics</h2>
+    <h2>Growth Metrics</h2>
     ${Object.entries(growthMetrics).map(([key, metric]: [string, any]) => `
-        <div class="growth-metric">
+        <div class="section-card">
             <strong>${key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}</strong>
-            <div class="stars">${'⭐'.repeat(metric.stars || 0)}</div>
-            <p>Current: ${metric.current} | Previous: ${metric.previous}</p>
-            <p class="trend-${metric.trend}">${metric.trend === 'improving' ? '📈' : metric.trend === 'declining' ? '📉' : '➡️'} ${metric.trend}</p>
+            <div style="color: #ffc107; margin: 8px 0;">${'⭐'.repeat(metric.stars || 0)}</div>
+            <div>Current: ${metric.current} | Previous: ${metric.previous}</div>
+            <div style="color: ${metric.trend === 'improving' ? '#4caf50' : metric.trend === 'declining' ? '#f44336' : '#858585'};">
+                ${metric.trend === 'improving' ? '📈' : metric.trend === 'declining' ? '📉' : '➡️'} ${metric.trend}
+            </div>
         </div>
     `).join('')}
     ` : ''}

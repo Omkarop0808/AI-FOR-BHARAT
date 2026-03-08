@@ -10,11 +10,58 @@ from datetime import datetime
 from typing import Dict, List
 
 import boto3
+import requests
 
-dynamodb = boto3.resource('dynamodb', region_name=os.environ.get('AWS_REGION', 'ap-south-1'))
-bedrock_runtime = boto3.client('bedrock-runtime', region_name=os.environ.get('AWS_REGION', 'ap-south-1'))
+dynamodb = boto3.resource('dynamodb', region_name=os.environ.get('AWS_REGION', 'us-east-1'))
+bedrock_runtime = boto3.client('bedrock-runtime', region_name=os.environ.get('BEDROCK_REGION', 'us-east-1'))
 RISKS_TABLE = os.environ.get('RISKS_TABLE', 'CodePartner-ProductionRisks-dev')
-BEDROCK_MODEL_ID = 'anthropic.claude-3-sonnet-20240229-v1:0'
+BEDROCK_MODEL_ID = os.environ.get('BEDROCK_MODEL_ID', 'us.anthropic.claude-sonnet-4-20250514-v1:0')
+
+# Gemini fallback configuration
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-2.0-flash')
+
+
+def invoke_ai(prompt, max_tokens=500, temperature=0.7):
+    """Invoke AI: tries Bedrock first, falls back to Gemini."""
+    try:
+        request_body = {
+            "anthropic_version": "bedrock-2023-05-31",
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "messages": [{"role": "user", "content": prompt}]
+        }
+        response = bedrock_runtime.invoke_model(
+            modelId=BEDROCK_MODEL_ID,
+            body=json.dumps(request_body)
+        )
+        result = json.loads(response['body'].read())
+        if result.get('content') and len(result['content']) > 0:
+            return {'success': True, 'text': result['content'][0]['text'], 'provider': 'bedrock'}
+    except Exception as e:
+        print(f'Bedrock failed: {e}')
+
+    if GEMINI_API_KEY:
+        try:
+            url = f'https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}'
+            body = {
+                'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
+                'generationConfig': {'maxOutputTokens': max_tokens, 'temperature': temperature}
+            }
+            resp = requests.post(url, json=body, timeout=30)
+            if resp.status_code == 200:
+                data = resp.json()
+                candidates = data.get('candidates', [])
+                if candidates and candidates[0].get('content', {}).get('parts'):
+                    text = candidates[0]['content']['parts'][0].get('text', '')
+                    print('Gemini fallback succeeded')
+                    return {'success': True, 'text': text, 'provider': 'gemini'}
+            print(f'Gemini error: {resp.status_code}')
+        except Exception as e:
+            print(f'Gemini fallback failed: {e}')
+
+    return {'success': False, 'text': '', 'provider': 'none'}
+
 
 
 def lambda_handler(event, context):
@@ -77,21 +124,24 @@ def lambda_handler(event, context):
 
 
 def analyze_production_risks(code: str, language: str, file_path: str, context: Dict) -> List[Dict]:
-    """Analyzes code for production risks"""
+    """Analyzes code for production risks with educational context (CodeRabbit-style but educational)"""
     risks = []
     risks.extend(detect_security_vulnerabilities(code, language))
     risks.extend(detect_performance_issues(code, language))
     risks.extend(detect_reliability_risks(code, language))
     
     # Enhance critical risks with AI-generated suggestions
-    use_ai = context.get('use_ai', False)  # Optional AI enhancement
+    use_ai = context.get('use_ai', False)
     
     for risk in risks:
         risk['file_path'] = file_path
         risk['language'] = language
         risk['detected_at'] = datetime.utcnow().isoformat()
         
-        # For critical risks, optionally enhance with AI if not already mocked
+        # Add educational context for every risk (CodeRabbit-style but teaching-focused)
+        risk['educational_context'] = get_educational_context(risk)
+        
+        # For critical risks, optionally enhance with AI
         if use_ai and risk['severity'] == 'critical' and not risk.get('mock_ai'):
             try:
                 ai_suggestions = generate_ai_fix_suggestion(code, risk, language)
@@ -99,11 +149,84 @@ def analyze_production_risks(code: str, language: str, file_path: str, context: 
                 risk['codeExample'] = ai_suggestions.get('codeExample', risk.get('codeExample', ''))
                 risk['bestPractice'] = ai_suggestions.get('bestPractice', risk.get('bestPractice', ''))
                 risk['learnMore'] = ai_suggestions.get('learnMore', risk.get('learnMore', ''))
+                # Merge any educational fields from AI
+                if 'educational_context' in ai_suggestions:
+                    risk['educational_context'].update(ai_suggestions['educational_context'])
             except Exception as e:
                 print(f"Error enhancing risk with AI: {e}")
-                # Keep existing suggestions
     
     return risks
+
+
+# Educational context database — real-world incident examples for each risk category
+EDUCATIONAL_INCIDENTS = {
+    'sql_injection': {
+        'why_this_matters': 'SQL injection allows attackers to read, modify, or delete your entire database. It is consistently the #1 web application vulnerability.',
+        'real_world_incident': '🔴 Equifax (2017): SQL injection in Apache Struts exposed 147 million people\'s SSNs, costing $700M in settlements.',
+        'learning_path': {'topic': 'Parameterized Queries', 'resource': 'https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html'}
+    },
+    'xss': {
+        'why_this_matters': 'Cross-Site Scripting lets attackers inject malicious scripts that steal user sessions, credentials, and personal data.',
+        'real_world_incident': '🔴 Twitter (2010): XSS worm spread across 500K+ accounts via malicious tweet rendering, executing JavaScript on hover.',
+        'learning_path': {'topic': 'Output Encoding & CSP', 'resource': 'https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html'}
+    },
+    'hardcoded_credentials': {
+        'why_this_matters': 'Hardcoded secrets in source code get committed to git and are visible to anyone with repo access. Bots continuously scan GitHub for leaked API keys.',
+        'real_world_incident': '🔴 Uber (2016): Hardcoded AWS credentials in a GitHub repo led to breach of 57 million users\' data.',
+        'learning_path': {'topic': 'Secrets Management', 'resource': 'https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html'}
+    },
+    'missing_auth': {
+        'why_this_matters': 'Missing authentication/authorization lets anyone access protected resources — creating data leaks and unauthorized actions.',
+        'real_world_incident': '🔴 Facebook (2019): Missing access controls on API exposed 540 million user records via third-party apps.',
+        'learning_path': {'topic': 'Authentication Best Practices', 'resource': 'https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html'}
+    },
+    'performance': {
+        'why_this_matters': 'Performance issues cause slow response times, high cloud costs, and poor user experience. Each 100ms of latency costs 1% of revenue (Amazon).',
+        'real_world_incident': '🟡 Amazon found every 100ms of added latency cost them 1% in sales. Google found 500ms delay caused 20% drop in traffic.',
+        'learning_path': {'topic': 'Web Performance', 'resource': 'https://developer.mozilla.org/en-US/docs/Web/Performance'}
+    },
+    'missing_error_handling': {
+        'why_this_matters': 'Unhandled errors crash applications in production, leak stack traces to attackers, and create data corruption.',
+        'real_world_incident': '🔴 GitHub (2020): Unhandled exception in auth service caused 4-hour outage affecting millions of developers.',
+        'learning_path': {'topic': 'Error Handling Patterns', 'resource': 'https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Control_flow_and_error_handling'}
+    },
+    'null_reference': {
+        'why_this_matters': 'Null/undefined references are the most common crash in production. Tony Hoare called null references his "billion dollar mistake".',
+        'real_world_incident': '🟡 Cloudflare (2019): Null pointer exception in regex engine triggered global 30-minute outage affecting millions of websites.',
+        'learning_path': {'topic': 'Defensive Programming', 'resource': 'https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Optional_chaining'}
+    },
+    'default': {
+        'why_this_matters': 'Production bugs affect real users. Every issue detected before deployment saves hours of debugging and prevents user trust erosion.',
+        'real_world_incident': '💡 Industry average: Each production bug costs 30x more to fix than if caught during development (IBM Systems Sciences Institute).',
+        'learning_path': {'topic': 'Code Quality', 'resource': 'https://developer.mozilla.org/en-US/docs/Learn'}
+    }
+}
+
+
+def get_educational_context(risk: Dict) -> Dict:
+    """Get educational context for a risk — real-world incident + why it matters"""
+    category = risk.get('category', '')
+    title = risk.get('title', '').lower()
+    
+    # Map risk to educational content
+    if 'sql' in title or 'injection' in title:
+        key = 'sql_injection'
+    elif 'xss' in title or 'cross-site' in title or 'script' in title:
+        key = 'xss'
+    elif 'credential' in title or 'password' in title or 'secret' in title or 'api_key' in title or 'hardcoded' in title:
+        key = 'hardcoded_credentials'
+    elif 'auth' in title or 'authorization' in title or 'permission' in title:
+        key = 'missing_auth'
+    elif 'performance' in category or 'n+1' in title or 'loop' in title or 'memory' in title:
+        key = 'performance'
+    elif 'error' in title or 'exception' in title or 'try' in title or 'catch' in title:
+        key = 'missing_error_handling'
+    elif 'null' in title or 'undefined' in title or 'none' in title:
+        key = 'null_reference'
+    else:
+        key = 'default'
+    
+    return EDUCATIONAL_INCIDENTS.get(key, EDUCATIONAL_INCIDENTS['default'])
 
 
 def find_line_number(code: str, char_position: int) -> int:
@@ -164,7 +287,7 @@ def generate_ai_fix_suggestion(code: str, risk: Dict, language: str) -> Dict:
     Returns enhanced fix suggestion with code examples and best practices
     """
     try:
-        prompt = f"""You are a senior software engineer reviewing code for production readiness.
+        prompt = f"""You are a senior engineer AND coding teacher reviewing code for a junior Indian developer.
 
 Risk Detected:
 - Type: {risk['type']}
@@ -175,42 +298,35 @@ Risk Detected:
 
 Code Context (Language: {language}):
 ```
-{code[:500]}  # First 500 chars for context
+{code[:500]}
 ```
 
-Please provide:
-1. A detailed fix suggestion (2-3 sentences)
-2. A code example showing the fix (use proper syntax for {language})
-3. Best practice recommendations (3-4 bullet points)
-4. A relevant learning resource URL
+Respond with JSON only. Include:
+1. fixSuggestion — clear, step-by-step fix (2-3 sentences)
+2. codeExample — working code snippet with comments
+3. bestPractice — 3-4 bullet points
+4. learnMore — relevant OWASP/MDN URL
+5. educational_context — teaching section:
+   - why_it_matters_in_production: 1-2 sentences on real-world impact
+   - real_world_example: A famous incident related to this issue
+   - prevention_checklist: 3 items (do/don't) the developer should always check
 
-Format your response as JSON:
 {{
-  "fixSuggestion": "detailed fix suggestion",
-  "codeExample": "code example with comments",
-  "bestPractice": "bullet point recommendations",
-  "learnMore": "URL to learning resource"
+  "fixSuggestion": "...",
+  "codeExample": "...",
+  "bestPractice": "...",
+  "learnMore": "...",
+  "educational_context": {{
+    "why_it_matters_in_production": "...",
+    "real_world_example": "...",
+    "prevention_checklist": ["...", "...", "..."]
+  }}
 }}"""
 
-        request_body = {
-            "anthropic_version": "bedrock-2023-05-31",
-            "max_tokens": 500,
-            "temperature": 0.7,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ]
-        }
-        
-        response = bedrock_runtime.invoke_model(
-            modelId=BEDROCK_MODEL_ID,
-            body=json.dumps(request_body)
-        )
-        
-        response_body = json.loads(response['body'].read())
-        ai_response = response_body['content'][0]['text']
+        result = invoke_ai(prompt, max_tokens=500, temperature=0.7)
+        if not result['success']:
+            raise Exception('AI invocation failed')
+        ai_response = result['text']
         
         # Try to parse JSON response
         try:

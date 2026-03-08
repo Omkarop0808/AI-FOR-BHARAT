@@ -46,6 +46,14 @@ export function useToast() {
     setMessages([])
   }, [])
 
+  // Generic showToast(message, type) for backward-compatible usage
+  const showToast = useCallback(
+    (message: string, type: ToastType = 'info', options?: { duration?: number }) => {
+      return addToast(type, message, options)
+    },
+    [addToast]
+  )
+
   // Convenience methods for different toast types
   const success = useCallback(
     (message: string, duration?: number) => {
@@ -87,6 +95,7 @@ export function useToast() {
   return {
     messages,
     addToast,
+    showToast,
     removeToast,
     clearAll,
     success,

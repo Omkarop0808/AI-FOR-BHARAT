@@ -276,7 +276,7 @@ export class GuardianAPI {
     constructor(context: vscode.ExtensionContext) {
         this.context = context;
         const config = vscode.workspace.getConfiguration('codepartner');
-        this.apiEndpoint = config.get('apiEndpoint') || 'https://gh27761582.execute-api.ap-south-1.amazonaws.com/dev';
+        this.apiEndpoint = config.get('apiEndpoint') || 'https://9528pumax7.execute-api.us-east-1.amazonaws.com/dev';
 
         // Initialize axios client
         this.client = axios.create({
@@ -597,30 +597,46 @@ export class GuardianAPI {
         this.showLoadingIndicator(operationId, 'Generating AI explanation...');
 
         try {
-            // Construct the prompt based on style and language
-            const prompt = this.constructClaudePrompt(request);
-
-            // Try to call via backend Lambda first (preferred for production)
+            // Call the /explain endpoint (Voice Explainer Lambda)
+            // which handles AI text generation with Bedrock → Gemini fallback
             try {
-                const response = await this.retryRequest<ClaudeExplanationResponse>(async () => {
-                    const result = await this.client.post('/claude/explain', {
+                const response = await this.retryRequest<any>(async () => {
+                    const result = await this.client.post('/explain', {
                         user_id: this.getUserId(),
                         session_id: this.getSessionId(),
-                        prompt,
-                        code: request.code,
-                        context: request.context,
-                        style: request.style,
+                        text: request.code,
                         language: request.language,
-                        custom_instructions: request.customInstructions
+                        custom_instructions: request.customInstructions || '',
+                        context: {
+                            skill_level: 'intermediate',
+                            topic: request.context.functionName || 'code explanation',
+                            style: request.style,
+                            selected_code: request.code,
+                            file_path: request.context.filePath || '',
+                            function_name: request.context.functionName || '',
+                            line_numbers: request.context.lineNumbers ? {
+                                start: request.context.lineNumbers.split('-')[0],
+                                end: request.context.lineNumbers.split('-')[1] || request.context.lineNumbers.split('-')[0]
+                            } : {}
+                        }
                     });
                     return result.data;
                 });
 
                 this.hideLoadingIndicator(operationId);
-                return response;
+
+                // Map Voice Explainer response to ClaudeExplanationResponse format
+                const explanation = response.text_explanation || '';
+                return {
+                    success: response.success || false,
+                    explanation,
+                    formatted_explanation: this.parseClaudeExplanation(explanation),
+                    timestamp: response.timestamp || new Date().toISOString()
+                };
             } catch (lambdaError) {
                 // If Lambda fails, fall back to direct AWS Bedrock call
                 console.log('Lambda call failed, falling back to direct Bedrock API');
+                const prompt = this.constructClaudePrompt(request);
                 const directResponse = await this.callBedrockDirectly(prompt, request);
                 this.hideLoadingIndicator(operationId);
                 return directResponse;
@@ -698,15 +714,28 @@ ${languageInstructions}
 
 ${customInstructions ? `\nAdditional instructions: ${customInstructions}\n` : ''}
 
-Please provide a comprehensive explanation with the following structure:
+You MUST respond in EXACTLY this structured format with these section headers:
 
-1. **Problem Description**: What is this code doing? What problem does it solve?
-2. **Why It's Important**: Why does this code matter? What would happen without it?
-3. **Solution Approach**: How does this code solve the problem? What's the logic?
-4. **Code Examples**: Provide 1-2 concrete examples of how this code works with sample inputs/outputs
-5. **Best Practices**: What are the best practices related to this code? Any improvements or considerations?
+**Problem Description**: [What this code does and what problem it solves]
 
-Make sure to reference specific parts of the code (variable names, function names, line numbers) to make the explanation context-aware and concrete.`;
+**Why It's Important**: [Why understanding this code matters for real applications]
+
+**Solution Approach**: [Step-by-step explanation of how the code works]
+Step 1: [First key operation]
+Step 2: [Second key operation]
+Step 3: [Continue as needed]
+
+**Code Examples**:
+\`\`\`
+[Clean, properly formatted code example showing usage or improvement]
+\`\`\`
+
+**Best Practices**:
+- [Best practice 1 related to this code]
+- [Best practice 2 for similar patterns]
+- [Best practice 3 for production code]
+
+IMPORTANT: Reference specific parts of the code (variable names, function names). Format ALL code in triple backtick code blocks. Be specific and actionable.`;
 
         return prompt;
     }
@@ -722,8 +751,8 @@ Make sure to reference specific parts of the code (variable names, function name
             // Get Bedrock configuration from environment
             const bedrockToken = process.env.AWS_BEARER_TOKEN_BEDROCK;
             const bedrockModelId = process.env.BEDROCK_MODEL_ID || 
-                'arn:aws:bedrock:ap-south-1:825979908576:inference-profile/apac.anthropic.claude-3-sonnet-20240229-v1:0';
-            const bedrockRegion = process.env.BEDROCK_REGION || 'ap-south-1';
+                'arn:aws:bedrock:us-east-1:825979908576:inference-profile/apac.anthropic.claude-3-sonnet-20240229-v1:0';
+            const bedrockRegion = process.env.BEDROCK_REGION || 'us-east-1';
 
             if (!bedrockToken) {
                 throw new Error('AWS_BEARER_TOKEN_BEDROCK not configured');
@@ -790,6 +819,7 @@ Make sure to reference specific parts of the code (variable names, function name
 
     /**
      * Parse Claude's explanation into structured format
+     * Handles multiple header formats: **Header**, ## Header, # Header, Header:
      */
     private parseClaudeExplanation(explanation: string): {
         problem: string;
@@ -798,7 +828,6 @@ Make sure to reference specific parts of the code (variable names, function name
         code_examples: string[];
         best_practices: string[];
     } {
-        // Try to extract sections from the explanation
         const sections = {
             problem: '',
             why_issue: '',
@@ -808,45 +837,69 @@ Make sure to reference specific parts of the code (variable names, function name
         };
 
         try {
-            // Extract Problem Description
-            const problemMatch = explanation.match(/\*\*Problem Description\*\*:?\s*([\s\S]*?)(?=\*\*|$)/i);
-            if (problemMatch) {
-                sections.problem = problemMatch[1].trim();
+            // Helper to extract section content between headers
+            const extractSection = (patterns: RegExp[]): string => {
+                for (const pattern of patterns) {
+                    const match = explanation.match(pattern);
+                    if (match && match[1]?.trim()) {
+                        return match[1].trim();
+                    }
+                }
+                return '';
+            };
+
+            // Problem Description - multiple header formats
+            sections.problem = extractSection([
+                /(?:\*\*|#{1,3}\s*)Problem\s*Description\*?\*?:?\s*([\s\S]*?)(?=(?:\*\*|#{1,3}\s*)(?:Why|Solution|Code|Best|Step)|$)/i,
+                /(?:\*\*|#{1,3}\s*)(?:What|Overview|Summary|Description)\*?\*?:?\s*([\s\S]*?)(?=(?:\*\*|#{1,3}\s*)(?:Why|Solution|Code|Best|Step)|$)/i,
+                /(?:\*\*|#{1,3}\s*)Result\*?\*?:?\s*([\s\S]*?)(?=(?:\*\*|#{1,3}\s*)(?:Correct|Mistake|Why|Solution|Code|Best|Step)|$)/i
+            ]);
+
+            // Why It's Important
+            sections.why_issue = extractSection([
+                /(?:\*\*|#{1,3}\s*)Why\s*(?:It'?s?\s*)?Important\*?\*?:?\s*([\s\S]*?)(?=(?:\*\*|#{1,3}\s*)(?:Solution|Code|Best|Step)|$)/i,
+                /(?:\*\*|#{1,3}\s*)Why\s*This\s*Matters\*?\*?:?\s*([\s\S]*?)(?=(?:\*\*|#{1,3}\s*)(?:Solution|Code|Best|Step)|$)/i,
+                /(?:\*\*|#{1,3}\s*)(?:Importance|Impact|Real.?World)\*?\*?:?\s*([\s\S]*?)(?=(?:\*\*|#{1,3}\s*)(?:Solution|Code|Best|Step)|$)/i
+            ]);
+
+            // Solution Approach (also captures Step-by-Step)
+            sections.solution = extractSection([
+                /(?:\*\*|#{1,3}\s*)Solution\s*(?:Approach)?\*?\*?:?\s*([\s\S]*?)(?=(?:\*\*|#{1,3}\s*)(?:Code\s*Example|Best\s*Practice)|$)/i,
+                /(?:\*\*|#{1,3}\s*)Step.by.Step\s*(?:Explanation|Fix)?\*?\*?:?\s*([\s\S]*?)(?=(?:\*\*|#{1,3}\s*)(?:Code\s*Example|Best\s*Practice|Tip)|$)/i,
+                /(?:\*\*|#{1,3}\s*)(?:How\s*It\s*Works|Explanation|Detailed)\*?\*?:?\s*([\s\S]*?)(?=(?:\*\*|#{1,3}\s*)(?:Code\s*Example|Best\s*Practice|Tip)|$)/i
+            ]);
+
+            // Code Examples - extract all code blocks from the examples section
+            const examplesText = extractSection([
+                /(?:\*\*|#{1,3}\s*)Code\s*Examples?\*?\*?:?\s*([\s\S]*?)(?=(?:\*\*|#{1,3}\s*)(?:Best\s*Practice|Tip)|$)/i,
+                /(?:\*\*|#{1,3}\s*)(?:Correct\s*Code|Example)\*?\*?:?\s*([\s\S]*?)(?=(?:\*\*|#{1,3}\s*)(?:Mistake|Best\s*Practice|Why|Tip)|$)/i
+            ]);
+            if (examplesText) {
+                // Keep entire examples section as one item to preserve code blocks
+                sections.code_examples = [examplesText];
             }
 
-            // Extract Why It's Important
-            const whyMatch = explanation.match(/\*\*Why It's Important\*\*:?\s*([\s\S]*?)(?=\*\*|$)/i);
-            if (whyMatch) {
-                sections.why_issue = whyMatch[1].trim();
-            }
-
-            // Extract Solution Approach
-            const solutionMatch = explanation.match(/\*\*Solution Approach\*\*:?\s*([\s\S]*?)(?=\*\*|$)/i);
-            if (solutionMatch) {
-                sections.solution = solutionMatch[1].trim();
-            }
-
-            // Extract Code Examples
-            const examplesMatch = explanation.match(/\*\*Code Examples\*\*:?\s*([\s\S]*?)(?=\*\*|$)/i);
-            if (examplesMatch) {
-                const examplesText = examplesMatch[1].trim();
-                // Split by numbered items or bullet points
-                const examples = examplesText.split(/\n\d+\.|•|-/).filter(e => e.trim());
-                sections.code_examples = examples.map(e => e.trim());
-            }
-
-            // Extract Best Practices
-            const practicesMatch = explanation.match(/\*\*Best Practices\*\*:?\s*([\s\S]*?)(?=\*\*|$)/i);
-            if (practicesMatch) {
-                const practicesText = practicesMatch[1].trim();
-                // Split by numbered items or bullet points
-                const practices = practicesText.split(/\n\d+\.|•|-/).filter(p => p.trim());
+            // Best Practices
+            const practicesText = extractSection([
+                /(?:\*\*|#{1,3}\s*)Best\s*Practices?\*?\*?:?\s*([\s\S]*?)(?=(?:\*\*|#{1,3}\s*)(?:Real.?World|Tip)|$)/i,
+                /(?:\*\*|#{1,3}\s*)Tips?\*?\*?:?\s*([\s\S]*?)$/i
+            ]);
+            if (practicesText) {
+                const practices = practicesText.split(/\n[-•*]\s+/).filter(p => p.trim());
                 sections.best_practices = practices.map(p => p.trim());
             }
 
-            // If no structured sections found, use the whole explanation as problem
+            // If no structured sections found, split explanation intelligently
             if (!sections.problem && !sections.why_issue && !sections.solution) {
-                sections.problem = explanation;
+                // Try to split by any markdown headers
+                const headerSplit = explanation.split(/\n(?=#{1,3}\s+|\*\*[A-Z])/);
+                if (headerSplit.length > 1) {
+                    sections.problem = headerSplit[0].trim();
+                    sections.solution = headerSplit.slice(1).join('\n').trim();
+                } else {
+                    // Use full explanation as the main content
+                    sections.problem = explanation;
+                }
             }
         } catch (parseError) {
             console.error('Error parsing Claude explanation:', parseError);

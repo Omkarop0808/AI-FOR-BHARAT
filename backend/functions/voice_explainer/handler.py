@@ -1,22 +1,210 @@
 """
 CodePartner - Voice Explainer Lambda Function
 Generates multilingual audio explanations using Amazon Polly and Bedrock Claude
+With Edge TTS fallback for reliable multilingual speech synthesis
 """
 
 import json
 import os
+import asyncio
 import boto3
+import requests
+import edge_tts
 from datetime import datetime
 from typing import Dict
 
 # Initialize clients
-polly = boto3.client('polly', region_name=os.environ.get('POLLY_REGION', 'ap-south-1'))
-s3 = boto3.client('s3', region_name=os.environ.get('AWS_REGION', 'ap-south-1'))
-bedrock = boto3.client('bedrock-runtime', region_name=os.environ.get('AWS_REGION', 'ap-south-1'))
+polly = boto3.client('polly', region_name=os.environ.get('POLLY_REGION', 'us-east-1'))
+s3 = boto3.client('s3', region_name=os.environ.get('AWS_REGION', 'us-east-1'))
+bedrock = boto3.client('bedrock-runtime', region_name=os.environ.get('BEDROCK_REGION', 'us-east-1'))
 
 # Environment variables
 S3_AUDIO_BUCKET = os.environ.get('AUDIO_BUCKET', 'codepartner-audio-dev-825979908576')
-BEDROCK_MODEL_ID = 'anthropic.claude-3-sonnet-20240229-v1:0'
+BEDROCK_MODEL_ID = os.environ.get('BEDROCK_MODEL_ID', 'us.anthropic.claude-sonnet-4-20250514-v1:0')
+
+# Gemini fallback configuration
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-2.0-flash')
+
+
+def invoke_ai(prompt, max_tokens=2500, temperature=0.7):
+    """Invoke AI: tries Bedrock first, falls back to Gemini."""
+    try:
+        request_body = {
+            "anthropic_version": "bedrock-2023-05-31",
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "messages": [{"role": "user", "content": prompt}]
+        }
+        response = bedrock.invoke_model(
+            modelId=BEDROCK_MODEL_ID,
+            body=json.dumps(request_body)
+        )
+        result = json.loads(response['body'].read())
+        if result.get('content') and len(result['content']) > 0:
+            return {'success': True, 'text': result['content'][0]['text'], 'provider': 'bedrock'}
+    except Exception as e:
+        print(f"⚠️ Bedrock failed: {e}")
+
+    if GEMINI_API_KEY:
+        try:
+            url = f'https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}'
+            body = {
+                'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
+                'generationConfig': {'maxOutputTokens': max_tokens, 'temperature': temperature}
+            }
+            resp = requests.post(url, json=body, timeout=30)
+            if resp.status_code == 200:
+                data = resp.json()
+                candidates = data.get('candidates', [])
+                if candidates and candidates[0].get('content', {}).get('parts'):
+                    text = candidates[0]['content']['parts'][0].get('text', '')
+                    print("✅ Gemini fallback succeeded")
+                    return {'success': True, 'text': text, 'provider': 'gemini'}
+            print(f"❌ Gemini error {resp.status_code}: {resp.text[:200]}")
+        except Exception as e:
+            print(f"❌ Gemini fallback failed: {e}")
+
+    return {'success': False, 'text': '', 'provider': 'none'}
+
+
+# Edge TTS voice mapping - dedicated voices per language and explanation style
+# Each language has a unique, high-quality voice (unlike Polly which uses one voice for all Indian languages)
+EDGE_TTS_VOICES = {
+    'hindi': {
+        'teacher': 'hi-IN-SwaraNeural',    # Female, warm and clear - great for teaching
+        'expert': 'hi-IN-MadhurNeural',     # Male, professional tone
+        'simple': 'hi-IN-SwaraNeural',      # Female, friendly for simple explanations
+    },
+    'tamil': {
+        'teacher': 'ta-IN-PallaviNeural',   # Female, clear Tamil voice
+        'expert': 'ta-IN-ValluvarNeural',   # Male, professional Tamil voice
+        'simple': 'ta-IN-PallaviNeural',    # Female, friendly
+    },
+    'telugu': {
+        'teacher': 'te-IN-ShrutiNeural',    # Female, clear Telugu voice
+        'expert': 'te-IN-MohanNeural',      # Male, professional Telugu voice
+        'simple': 'te-IN-ShrutiNeural',     # Female, friendly
+    },
+    'english': {
+        'teacher': 'en-IN-NeerjaNeural',    # Female, Indian English - warm teacher tone
+        'expert': 'en-IN-PrabhatNeural',    # Male, Indian English - professional
+        'simple': 'en-IN-NeerjaNeural',     # Female, Indian English - friendly
+    }
+}
+
+
+async def _generate_edge_tts(text: str, voice: str, output_path: str):
+    """Async helper to generate audio using Edge TTS."""
+    communicate = edge_tts.Communicate(text, voice)
+    await communicate.save(output_path)
+
+
+def generate_audio_edge_tts(text: str, language: str, session_id: str, style: str = 'teacher') -> Dict:
+    """
+    Fallback TTS using Edge TTS (Microsoft) when Polly fails.
+    Free, no API key needed, with dedicated voices for Hindi, Tamil, Telugu, English.
+    """
+    try:
+        # Get the right voice for language + style
+        lang_voices = EDGE_TTS_VOICES.get(language, EDGE_TTS_VOICES['english'])
+        voice = lang_voices.get(style, lang_voices['teacher'])
+
+        # Generate audio to a temp file
+        timestamp = int(datetime.utcnow().timestamp() * 1000)
+        filename = f"explanation_{language}_{session_id}_{timestamp}.mp3"
+        tmp_path = f"/tmp/{filename}"
+
+        # Run async edge-tts in sync context
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            loop.run_until_complete(_generate_edge_tts(text, voice, tmp_path))
+        finally:
+            loop.close()
+
+        # Read generated file and upload to S3
+        with open(tmp_path, 'rb') as f:
+            audio_data = f.read()
+
+        # Clean up temp file
+        os.remove(tmp_path)
+
+        s3.put_object(
+            Bucket=S3_AUDIO_BUCKET,
+            Key=filename,
+            Body=audio_data,
+            ContentType='audio/mpeg',
+            Metadata={
+                'language': language,
+                'session_id': session_id,
+                'tts_provider': 'edge-tts',
+                'voice': voice,
+                'generated_at': datetime.utcnow().isoformat()
+            }
+        )
+
+        audio_url = s3.generate_presigned_url(
+            'get_object',
+            Params={'Bucket': S3_AUDIO_BUCKET, 'Key': filename},
+            ExpiresIn=3600
+        )
+
+        print(f"✅ Edge TTS fallback succeeded: {filename} (voice: {voice})")
+
+        return {
+            'success': True,
+            'audio_url': audio_url,
+            'filename': filename,
+            'duration': len(audio_data) / 16000,
+            'provider': 'edge-tts'
+        }
+
+    except Exception as e:
+        print(f"❌ Edge TTS fallback failed: {e}")
+        return {
+            'success': False,
+            'error': str(e),
+            'provider': 'edge-tts'
+        }
+
+
+def clean_text_for_speech(text: str) -> str:
+    """
+    Strip markdown formatting and code blocks from text before sending to TTS.
+    TTS engines should not read code syntax, backticks, or markdown symbols.
+    """
+    import re
+
+    # Remove code blocks entirely - replace with spoken reference
+    cleaned = re.sub(r'```[\s\S]*?```', ' (see the code example in the text explanation) ', text)
+
+    # Remove inline code backticks
+    cleaned = re.sub(r'`([^`]+)`', r'\1', cleaned)
+
+    # Remove markdown bold/italic markers
+    cleaned = re.sub(r'\*\*([^*]+)\*\*', r'\1', cleaned)
+    cleaned = re.sub(r'\*([^*]+)\*', r'\1', cleaned)
+
+    # Remove markdown headers
+    cleaned = re.sub(r'^#{1,3}\s+', '', cleaned, flags=re.MULTILINE)
+
+    # Remove section header markers like **Header**:
+    cleaned = re.sub(r'\*\*[^*]+\*\*:?\s*', '', cleaned)
+
+    # Remove bullet/list markers
+    cleaned = re.sub(r'^[-•*]\s+', '', cleaned, flags=re.MULTILINE)
+    cleaned = re.sub(r'^\d+\.\s+', '', cleaned, flags=re.MULTILINE)
+
+    # Remove URLs
+    cleaned = re.sub(r'https?://\S+', '', cleaned)
+
+    # Clean up excessive whitespace
+    cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
+    cleaned = re.sub(r'[ \t]+', ' ', cleaned)
+    cleaned = cleaned.strip()
+
+    return cleaned
 
 
 def remove_duplicate_phrases(text: str) -> str:
@@ -95,6 +283,7 @@ def lambda_handler(event, context):
         text = body.get('text', '')
         language = body.get('language', 'english').lower()
         context_data = body.get('context', {})
+        custom_instructions = body.get('custom_instructions', '')
         
         if not user_id or not session_id or not text:
             return {
@@ -104,10 +293,14 @@ def lambda_handler(event, context):
             }
         
         # Generate text explanation using Bedrock Claude
-        text_explanation = generate_text_explanation(text, language, context_data)
-        
-        # Generate audio using Amazon Polly (async, non-blocking for client)
-        audio_result = generate_audio(text_explanation, language, session_id)
+        text_explanation = generate_text_explanation(text, language, context_data, custom_instructions)
+
+        # Clean text for speech - strip markdown/code before sending to TTS
+        speech_text = clean_text_for_speech(text_explanation)
+
+        # Generate audio using Amazon Polly with Edge TTS fallback
+        style = context_data.get('style', 'teacher')
+        audio_result = generate_audio(speech_text, language, session_id, style)
         
         if not audio_result['success']:
             # Return text explanation even if audio fails
@@ -146,10 +339,10 @@ def lambda_handler(event, context):
         }
 
 
-def generate_text_explanation(text: str, language: str, context: Dict) -> str:
+def generate_text_explanation(text: str, language: str, context: Dict, custom_instructions: str = '') -> str:
     """
-    Generates friendly, humanized text explanation using Bedrock Claude
-    Adapted to skill level with culturally relevant Indian examples
+    Generates structured text explanation using Bedrock Claude with Gemini fallback.
+    If custom_instructions is provided, uses it as the prompt directly.
     """
     try:
         skill_level = context.get('skill_level', 'intermediate')
@@ -203,59 +396,64 @@ Analyze what this code does in the context of the larger codebase. Explain:
 
 Generate a "Surrounding Context" section that provides this contextual analysis."""
         
-        # Create prompt template for culturally relevant Indian examples
-        prompt = f"""You are a friendly software engineer mentor explaining a coding concept to a developer in India.
+        # If custom_instructions provided (from frontend PromptTemplates), use it directly
+        if custom_instructions and len(custom_instructions) > 50:
+            prompt = custom_instructions
+        else:
+            # Create prompt template for well-structured code explanation
+            prompt = f"""You are an expert code mentor explaining code to a developer.
 
 Skill Level: {skill_level}
 Topic: {topic}
-Issue to explain: {text}
+Code/Issue to explain:
+```
+{text}
+```
 
 Explanation Style: {style_instruction}
 {language_instruction}
 {context_section}
 
-Generate a friendly, humanized explanation that:
-1. Starts with a casual greeting like "Hey!" or "Hi there!" (ONLY ONCE at the beginning)
-2. Explains the issue in simple terms like a teacher would
-3. Uses culturally relevant Indian examples and analogies when appropriate (e.g., ordering food online, railway booking, cricket scores)
-4. Includes practical code examples with proper formatting
-5. Links the concept to broader programming principles
-6. Explains WHY this matters in production/real-world scenarios
-7. Keeps the tone conversational and encouraging
-8. Follows the specified explanation style above
+You MUST respond in EXACTLY this structured format with these section headers:
 
-IMPORTANT: Do NOT repeat the greeting or introduction. Say "Hey! Let me explain this issue:" ONLY ONCE at the very beginning.
+**Problem Description**: [1-2 sentences: what this code does and what problem or concept it addresses]
 
-Format the explanation with:
-- Clear paragraphs
-- Code examples in triple backticks with language identifier
-- Practical analogies that make sense to Indian developers
-- Emphasis on real-world impact
+**Why It's Important**: [1-2 sentences: why understanding this matters for real applications]
 
-Write as if you're a senior engineer explaining nicely and simply to a colleague over chai.
+**Solution Approach**: [Detailed step-by-step explanation of how the code works]
 
-Generate the explanation now:"""
+Step 1: [First key concept or operation in the code]
+Step 2: [Second key concept or operation]
+Step 3: [Third key concept or operation]
+(Add more steps as needed)
 
-        # Call Bedrock Claude
-        request_body = {
-            "anthropic_version": "bedrock-2023-05-31",
-            "max_tokens": 2500,  # Increased from 1000 to 2500 for complete explanations (Bug 1 fix)
-            "temperature": 0.7,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ]
-        }
-        
-        response = bedrock.invoke_model(
-            modelId=BEDROCK_MODEL_ID,
-            body=json.dumps(request_body)
-        )
-        
-        response_body = json.loads(response['body'].read())
-        explanation = response_body['content'][0]['text']
+**Code Examples**:
+```
+[Show a clean, properly formatted code example - either the corrected version or a usage example]
+```
+
+**Best Practices**:
+- [Practice 1 related to this code pattern]
+- [Practice 2 for production use]
+- [Practice 3 for maintainability]
+
+RULES:
+- Reference specific variable names, function names, and line numbers from the code
+- Format ALL code inside triple backtick code blocks with language identifier
+- Keep each section focused and concise
+- Use bullet points and numbered lists for clarity
+- Do NOT repeat greetings or introductions
+- Do NOT include unnecessary filler text
+- Make the explanation concrete, specific, and actionable
+- Use the {style} explanation style throughout"""
+
+        # Call AI (Bedrock with Gemini fallback)
+        result = invoke_ai(prompt, max_tokens=2500, temperature=0.7)
+
+        if result['success']:
+            explanation = result['text']
+        else:
+            raise Exception('All AI providers failed')
         
         # Remove duplicate phrases (Issue 8 fix)
         explanation = remove_duplicate_phrases(explanation)
@@ -265,11 +463,28 @@ Generate the explanation now:"""
         
     except Exception as e:
         print(f"Error generating text explanation: {e}")
-        # Fallback to original text if Bedrock fails
-        return f"Hey! Let me explain this issue:\n\n{text}\n\nThis is important to fix to ensure your code works reliably in production."
+        # Return structured fallback instead of raw text dump
+        return f"""**Problem Description**: This code needs explanation but the AI service is temporarily unavailable.
+
+**Why It's Important**: Understanding your code helps you write better, more maintainable software.
+
+**Solution Approach**:
+The code you selected appears to be related to: {topic}
+
+Please try again in a moment, or use a different explanation style.
+
+**Code Examples**:
+```
+{text[:500] if len(text) > 500 else text}
+```
+
+**Best Practices**:
+- Break complex code into smaller, well-named functions
+- Add comments for non-obvious logic
+- Write tests to verify behavior"""
 
 
-def generate_audio(text: str, language: str, session_id: str) -> Dict:
+def generate_audio(text: str, language: str, session_id: str, style: str = 'teacher') -> Dict:
     """
     Generates audio using Amazon Polly and stores in S3
     Supports Hindi, Tamil, Telugu, and English with proper voice mapping
@@ -387,8 +602,5 @@ def generate_audio(text: str, language: str, session_id: str) -> Dict:
         }
         
     except Exception as e:
-        print(f"Error generating audio: {e}")
-        return {
-            'success': False,
-            'error': str(e)
-        }
+        print(f"⚠️ Polly failed completely: {e}. Trying Edge TTS fallback...")
+        return generate_audio_edge_tts(text, language, session_id, style)

@@ -11,13 +11,59 @@ from typing import Dict, List
 from decimal import Decimal
 
 import boto3
+import requests
 
-dynamodb = boto3.resource('dynamodb', region_name=os.environ.get('AWS_REGION', 'ap-south-1'))
-bedrock_runtime = boto3.client('bedrock-runtime', region_name=os.environ.get('AWS_REGION', 'ap-south-1'))
+dynamodb = boto3.resource('dynamodb', region_name=os.environ.get('AWS_REGION', 'us-east-1'))
+bedrock_runtime = boto3.client('bedrock-runtime', region_name=os.environ.get('BEDROCK_REGION', 'us-east-1'))
 
 SESSIONS_TABLE = os.environ.get('SESSIONS_TABLE', 'CodePartner-Sessions-dev')
 SIGNALS_TABLE = os.environ.get('SIGNALS_TABLE', 'CodePartner-Signals-dev')
-BEDROCK_MODEL_ID = 'anthropic.claude-3-sonnet-20240229-v1:0'
+BEDROCK_MODEL_ID = os.environ.get('BEDROCK_MODEL_ID', 'us.anthropic.claude-sonnet-4-20250514-v1:0')
+
+# Gemini fallback configuration
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-2.0-flash')
+
+
+def invoke_ai(prompt, max_tokens=1000, temperature=0.7):
+    """Invoke AI: tries Bedrock first, falls back to Gemini."""
+    try:
+        request_body = {
+            "anthropic_version": "bedrock-2023-05-31",
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "messages": [{"role": "user", "content": prompt}]
+        }
+        response = bedrock_runtime.invoke_model(
+            modelId=BEDROCK_MODEL_ID,
+            body=json.dumps(request_body)
+        )
+        result = json.loads(response['body'].read())
+        if result.get('content') and len(result['content']) > 0:
+            return {'success': True, 'text': result['content'][0]['text'], 'provider': 'bedrock'}
+    except Exception as e:
+        print(f"⚠️ Bedrock failed: {e}")
+
+    if GEMINI_API_KEY:
+        try:
+            url = f'https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}'
+            body = {
+                'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
+                'generationConfig': {'maxOutputTokens': max_tokens, 'temperature': temperature}
+            }
+            resp = requests.post(url, json=body, timeout=30)
+            if resp.status_code == 200:
+                data = resp.json()
+                candidates = data.get('candidates', [])
+                if candidates and candidates[0].get('content', {}).get('parts'):
+                    text = candidates[0]['content']['parts'][0].get('text', '')
+                    print("✅ Gemini fallback succeeded")
+                    return {'success': True, 'text': text, 'provider': 'gemini'}
+            print(f"❌ Gemini error {resp.status_code}: {resp.text[:200]}")
+        except Exception as e:
+            print(f"❌ Gemini fallback failed: {e}")
+
+    return {'success': False, 'text': '', 'provider': 'none'}
 
 
 def lambda_handler(event, context):
@@ -422,25 +468,12 @@ Example format:
   ]
 }}"""
 
-        request_body = {
-            "anthropic_version": "bedrock-2023-05-31",
-            "max_tokens": 1000,
-            "temperature": 0.7,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ]
-        }
-        
-        response = bedrock_runtime.invoke_model(
-            modelId=BEDROCK_MODEL_ID,
-            body=json.dumps(request_body)
-        )
-        
-        response_body = json.loads(response['body'].read())
-        ai_response = response_body['content'][0]['text']
+        result = invoke_ai(prompt, max_tokens=1000, temperature=0.7)
+
+        if not result['success']:
+            raise Exception('All AI providers failed')
+
+        ai_response = result['text']
         
         # Try to parse JSON response
         try:

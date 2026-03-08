@@ -23,6 +23,8 @@ Globals:
         BEDROCK_MODEL_ID: us.anthropic.claude-sonnet-4-20250514-v1:0
         BEDROCK_REGION: us-east-1
         POLLY_REGION: us-east-1
+        GEMINI_API_KEY: 'AIzaSyDind2xpL1KEttmHUXPOrX5isJY4bELi4Y'
+        GEMINI_MODEL: gemini-2.5-flash
 
 Resources:
   # ============================================
@@ -31,9 +33,8 @@ Resources:
   CodePartnerAPI:
     Type: AWS::Serverless::Api
     Properties:
-      Name: !Sub 'CodePartner-API-${Environment}'
       StageName: !Ref Environment
-      # Auth: TEMPORARILY DISABLED FOR TESTING - RE-ENABLE AFTER DEMO
+      # Auth:
       #   DefaultAuthorizer: CognitoAuthorizer
       #   Authorizers:
       #     CognitoAuthorizer:
@@ -53,7 +54,6 @@ Resources:
   SignalDetectorFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub 'CodePartner-SignalDetector-${Environment}'
       CodeUri: functions/signal_detector/
       Handler: handler.lambda_handler
       Description: Detects time-wasting patterns and generates progressive signals
@@ -83,7 +83,6 @@ Resources:
   ProductionPredictorFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub 'CodePartner-ProductionPredictor-${Environment}'
       CodeUri: functions/production_predictor/
       Handler: handler.lambda_handler
       Description: Predicts production failures and security risks
@@ -110,7 +109,6 @@ Resources:
   VoiceExplainerFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub 'CodePartner-VoiceExplainer-${Environment}'
       CodeUri: functions/voice_explainer/
       Handler: handler.lambda_handler
       Description: Generates multilingual voice explanations
@@ -139,7 +137,6 @@ Resources:
   ContextAnalyzerFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub 'CodePartner-ContextAnalyzer-${Environment}'
       CodeUri: functions/context_analyzer/
       Handler: handler.lambda_handler
       Description: Analyzes codebase context and patterns
@@ -175,7 +172,6 @@ Resources:
   SessionAnalyzerFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub 'CodePartner-SessionAnalyzer-${Environment}'
       CodeUri: functions/session_analyzer/
       Handler: handler.lambda_handler
       Description: Generates session retrospectives and insights
@@ -219,7 +215,6 @@ Resources:
   AdaptiveMentorFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub 'CodePartner-AdaptiveMentor-${Environment}'
       CodeUri: functions/adaptive_mentor/
       Handler: handler.lambda_handler
       Description: Adapts guidance based on skill level
@@ -249,7 +244,6 @@ Resources:
   FeedbackFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub 'CodePartner-Feedback-${Environment}'
       CodeUri: functions/feedback/
       Handler: handler.lambda_handler
       Description: Collects user feedback on all features for system improvement
@@ -279,7 +273,6 @@ Resources:
   UsersTable:
     Type: AWS::DynamoDB::Table
     Properties:
-      TableName: !Sub 'CodePartner-Users-${Environment}'
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: user_id
@@ -304,7 +297,6 @@ Resources:
   SessionsTable:
     Type: AWS::DynamoDB::Table
     Properties:
-      TableName: !Sub 'CodePartner-Sessions-${Environment}'
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: user_id
@@ -333,23 +325,32 @@ Resources:
   SignalsTable:
     Type: AWS::DynamoDB::Table
     Properties:
-      TableName: !Sub 'CodePartner-Signals-${Environment}'
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: session_id
           AttributeType: S
         - AttributeName: signal_id
           AttributeType: S
+        - AttributeName: user_id
+          AttributeType: S
       KeySchema:
         - AttributeName: session_id
           KeyType: HASH
         - AttributeName: signal_id
           KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: UserIdIndex
+          KeySchema:
+            - AttributeName: user_id
+              KeyType: HASH
+            - AttributeName: signal_id
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
 
   RisksTable:
     Type: AWS::DynamoDB::Table
     Properties:
-      TableName: !Sub 'CodePartner-ProductionRisks-${Environment}'
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: user_id
@@ -365,7 +366,6 @@ Resources:
   SkillsTable:
     Type: AWS::DynamoDB::Table
     Properties:
-      TableName: !Sub 'CodePartner-Skills-${Environment}'
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: user_id
@@ -381,7 +381,6 @@ Resources:
   ContextTable:
     Type: AWS::DynamoDB::Table
     Properties:
-      TableName: !Sub 'CodePartner-Context-${Environment}'
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: project_id
@@ -397,7 +396,6 @@ Resources:
   FeedbackTable:
     Type: AWS::DynamoDB::Table
     Properties:
-      TableName: !Sub 'CodePartner-Feedback-${Environment}'
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: user_id
@@ -432,7 +430,6 @@ Resources:
   AudioBucket:
     Type: AWS::S3::Bucket
     Properties:
-      BucketName: !Sub 'codepartner-audio-${Environment}-${AWS::AccountId}'
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         BlockPublicPolicy: true
@@ -459,7 +456,6 @@ Resources:
   ContextBucket:
     Type: AWS::S3::Bucket
     Properties:
-      BucketName: !Sub 'codepartner-context-${Environment}-${AWS::AccountId}'
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         BlockPublicPolicy: true
@@ -475,7 +471,6 @@ Resources:
   UserPool:
     Type: AWS::Cognito::UserPool
     Properties:
-      UserPoolName: !Sub 'CodePartner-Users-${Environment}'
       AutoVerifiedAttributes:
         - email
       UsernameAttributes:
@@ -501,7 +496,6 @@ Resources:
   UserPoolClient:
     Type: AWS::Cognito::UserPoolClient
     Properties:
-      ClientName: !Sub 'CodePartner-Client-${Environment}'
       UserPoolId: !Ref UserPool
       GenerateSecret: false
       ExplicitAuthFlows:
@@ -516,7 +510,6 @@ Resources:
   PatternDetectionRule:
     Type: AWS::Events::Rule
     Properties:
-      Name: !Sub 'CodePartner-PatternDetection-${Environment}'
       Description: Triggers pattern analysis every hour
       ScheduleExpression: rate(1 hour)
       State: ENABLED
@@ -531,7 +524,6 @@ Resources:
   PatternAlertsTopic:
     Type: AWS::SNS::Topic
     Properties:
-      TopicName: !Sub 'CodePartner-PatternAlerts-${Environment}'
       DisplayName: CodePartner Pattern Detection Alerts
 
 Outputs:

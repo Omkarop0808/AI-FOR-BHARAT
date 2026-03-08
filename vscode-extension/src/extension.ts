@@ -6,6 +6,7 @@ import { SignalUI } from './ui/SignalUI';
 import { ProductionAlertUI } from './ui/ProductionAlertUI';
 import { AudioPlayer } from './ui/AudioPlayer';
 import { AudioPlayerEnhanced } from './ui/AudioPlayerEnhanced';
+import { GetHelpPanel } from './ui/GetHelpPanel';
 import { SessionManager } from './services/SessionManager';
 
 let fileMonitor: FileMonitor;
@@ -15,6 +16,7 @@ let signalUI: SignalUI;
 let productionAlertUI: ProductionAlertUI;
 let audioPlayer: AudioPlayer;
 let audioPlayerEnhanced: AudioPlayerEnhanced;
+let getHelpPanel: GetHelpPanel;
 let sessionManager: SessionManager;
 let metricsStatusBarItem: vscode.StatusBarItem;
 let metricsUpdateInterval: NodeJS.Timeout | null = null;
@@ -33,6 +35,9 @@ export function activate(context: vscode.ExtensionContext) {
     
     // Initialize SessionManager - this will create the Start Session button
     sessionManager = new SessionManager(context, timeTracker, fileMonitor, guardianAPI);
+
+    // Initialize GetHelpPanel
+    getHelpPanel = GetHelpPanel.getInstance(context, guardianAPI);
     
     // Create separate status bar item for session metrics (duration display)
     metricsStatusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
@@ -99,6 +104,12 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(
         vscode.commands.registerCommand('codepartner.explainSelectedCode', () => {
             explainSelectedCode();
+        })
+    );
+
+    context.subscriptions.push(
+        vscode.commands.registerCommand('codepartner.getHelp', () => {
+            getHelpPanel.triggerGetHelp();
         })
     );
 
@@ -663,18 +674,36 @@ function generateMetricsHTML(metrics: any): string {
 
 async function explainSelectedCode() {
     const editor = vscode.window.activeTextEditor;
-    
+
     if (!editor) {
         vscode.window.showWarningMessage('No active editor. Please open a file and select code to explain.');
         return;
     }
 
     const selection = editor.selection;
-    const selectedText = editor.document.getText(selection);
-    
+    let selectedText = editor.document.getText(selection);
+
+    // If no selection, try to get the current function/block
     if (!selectedText || selectedText.trim().length === 0) {
-        vscode.window.showWarningMessage('No code selected. Please select code to get an explanation.');
-        return;
+        try {
+            const symbols = await vscode.commands.executeCommand<vscode.DocumentSymbol[]>(
+                'vscode.executeDocumentSymbolProvider', editor.document.uri
+            );
+            if (symbols) {
+                const position = editor.selection.active;
+                const containingFunction = findContainingFunction(symbols, position);
+                if (containingFunction) {
+                    selectedText = editor.document.getText(containingFunction.range);
+                }
+            }
+        } catch {
+            // Symbol provider not available, fall through to warning
+        }
+
+        if (!selectedText || selectedText.trim().length === 0) {
+            vscode.window.showWarningMessage('No code selected. Please select code or place your cursor inside a function to get an explanation.');
+            return;
+        }
     }
 
     // Use enhanced AudioPlayer with full context
@@ -683,6 +712,26 @@ async function explainSelectedCode() {
         editor: editor,
         mode: 'teacher' // default mode
     });
+}
+
+/**
+ * Find the innermost function/method containing the given position
+ */
+function findContainingFunction(symbols: vscode.DocumentSymbol[], position: vscode.Position): vscode.DocumentSymbol | null {
+    for (const sym of symbols) {
+        if (sym.range.contains(position)) {
+            // Check children first for more specific matches
+            const child = findContainingFunction(sym.children, position);
+            if (child) {
+                return child;
+            }
+            // Then check this symbol
+            if (sym.kind === vscode.SymbolKind.Function || sym.kind === vscode.SymbolKind.Method) {
+                return sym;
+            }
+        }
+    }
+    return null;
 }
 
 export async function deactivate() {

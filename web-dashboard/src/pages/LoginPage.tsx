@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 
 /**
  * LoginPage Component
@@ -62,8 +62,8 @@ export const LoginPage: React.FC = () => {
 
         try {
             await login(email, password);
-            // Redirect to dashboard on successful login
-            navigate('/dashboard');
+            // Redirect to home on successful login
+            navigate('/');
         } catch (err: any) {
             // Display user-friendly error messages
             const errorMessage = getUserFriendlyError(err);
@@ -267,7 +267,7 @@ export const LoginPage: React.FC = () => {
                             onClick={(e) => {
                                 e.preventDefault();
                                 // TODO: Implement forgot password
-                                alert('Forgot password feature coming soon!');
+                                console.log('Forgot password feature coming soon');
                             }}
                         >
                             Forgot your password?
@@ -279,17 +279,12 @@ export const LoginPage: React.FC = () => {
                 <div className="text-center text-sm text-gray-400">
                     <p>
                         Don't have an account?{' '}
-                        <a
-                            href="#"
+                        <Link
+                            to="/signup"
                             className="font-medium text-teal-400 hover:text-teal-300"
-                            onClick={(e) => {
-                                e.preventDefault();
-                                // TODO: Implement sign up
-                                alert('Sign up feature coming soon!');
-                            }}
                         >
                             Sign up
-                        </a>
+                        </Link>
                     </p>
                 </div>
             </div>

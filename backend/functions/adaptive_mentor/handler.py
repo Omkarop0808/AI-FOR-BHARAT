@@ -12,7 +12,7 @@ from decimal import Decimal
 
 import boto3
 
-dynamodb = boto3.resource('dynamodb', region_name=os.environ.get('AWS_REGION', 'ap-south-1'))
+dynamodb = boto3.resource('dynamodb', region_name=os.environ.get('AWS_REGION', 'us-east-1'))
 
 SKILLS_TABLE = os.environ.get('SKILLS_TABLE', 'CodePartner-Skills-dev')
 USERS_TABLE = os.environ.get('USERS_TABLE', 'CodePartner-Users-dev')
@@ -304,9 +304,10 @@ def get_user_history(user_id: str) -> Dict:
         )
         sessions = sessions_response.get('Items', [])
         
-        # Get signals
+        # Get signals (using UserIdIndex GSI since partition key is session_id)
         signals_table = dynamodb.Table(SIGNALS_TABLE)
         signals_response = signals_table.query(
+            IndexName='UserIdIndex',
             KeyConditionExpression='user_id = :uid',
             ExpressionAttributeValues={':uid': user_id},
             ScanIndexForward=False,

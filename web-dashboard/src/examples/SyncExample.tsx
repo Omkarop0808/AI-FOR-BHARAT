@@ -8,7 +8,7 @@
 import React, { useEffect, useState } from 'react';
 import { useSync } from '../contexts/SyncContext';
 import { useDataRefreshWithControl } from '../hooks/useDataRefresh';
-import { apiService } from '../services/api.service';
+import { apiService, APIService } from '../services/api.service';
 import { Session } from '../types';
 
 const SyncExample: React.FC = () => {
@@ -30,7 +30,7 @@ const SyncExample: React.FC = () => {
         const data = await apiService.getSessions(userId);
         setSessions(data);
       } catch (err: any) {
-        setError(apiService.getErrorMessage(err));
+        setError(APIService.getErrorMessage(err));
       } finally {
         setLoading(false);
       }

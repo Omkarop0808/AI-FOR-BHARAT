@@ -85,8 +85,8 @@ export class AudioPlayerEnhanced {
             this.currentPanel.reveal(vscode.ViewColumn.Beside);
         } else {
             this.currentPanel = vscode.window.createWebviewPanel(
-                'audioPlayer',
-                'CodePartner - AI Explanation',
+                'codepartnerExplanation',
+                'Voice Explanation',
                 vscode.ViewColumn.Beside,
                 {
                     enableScripts: true,
@@ -292,7 +292,7 @@ export class AudioPlayerEnhanced {
     }
 
     /**
-     * Handle refinement (follow-up questions)
+     * Handle refinement (custom instructions and questions)
      */
     private async handleRefineExplanation(query: string) {
         if (!this.currentPanel || !this.currentStructuredExplanation || !this.currentCodeContext) {
@@ -300,11 +300,8 @@ export class AudioPlayerEnhanced {
         }
 
         try {
-            // Show loading
-            this.currentPanel.webview.postMessage({
-                command: 'explanationRefined',
-                message: 'Refining explanation...'
-            });
+            // Show loading in the panel
+            this.currentPanel.webview.html = this.getLoadingHTML('Regenerating explanation with your instructions...');
 
             // Generate refinement prompt
             const refinementPrompt = PromptTemplates.getRefinementTemplate(
@@ -328,20 +325,27 @@ export class AudioPlayerEnhanced {
 
             this.currentStructuredExplanation = refinedResponse;
 
-            // Update display
+            // Regenerate voice if needed
+            if (this.shouldShowAudio()) {
+                await this.generateVoiceExplanation(refinedResponse.explanation, this.currentCodeContext);
+            }
+
+            // Update display with new explanation
             this.currentPanel.webview.html = this.getStructuredExplanationHTML(
                 refinedResponse,
                 this.currentExplanation
             );
 
-            this.currentPanel.webview.postMessage({
-                command: 'explanationRefined',
-                message: 'Explanation updated!'
-            });
-
         } catch (error) {
             console.error('Failed to refine explanation:', error);
-            vscode.window.showErrorMessage('Failed to refine explanation. Please try again.');
+            // Restore previous explanation on error
+            if (this.currentPanel && this.currentStructuredExplanation) {
+                this.currentPanel.webview.html = this.getStructuredExplanationHTML(
+                    this.currentStructuredExplanation,
+                    this.currentExplanation
+                );
+            }
+            vscode.window.showErrorMessage('Failed to regenerate explanation. Please try again.');
         }
     }
 
@@ -406,7 +410,7 @@ export class AudioPlayerEnhanced {
         </head>
         <body>
             <div class="header">
-                🤖 AI Code Explanation
+                🎓 Voice Explanation
             </div>
 
             ${this.getLanguageSelector()}
@@ -492,21 +496,27 @@ export class AudioPlayerEnhanced {
     }
 
     /**
-     * Format markdown to HTML
+     * Format markdown to HTML with proper code blocks and structure
      */
     private formatMarkdown(text: string): string {
         if (!text) return '';
 
-        // Convert markdown to HTML
         let html = text;
 
-        // Code blocks
+        // First, extract and protect code blocks from other transformations
+        const codeBlocks: string[] = [];
         html = html.replace(/```(\w+)?\n([\s\S]*?)```/g, (match, lang, code) => {
-            return `<pre><code class="language-${lang || ''}">${this.escapeHtml(code.trim())}</code></pre>`;
+            const index = codeBlocks.length;
+            const langClass = lang ? ` class="language-${lang}"` : '';
+            const langLabel = lang ? `<span class="code-lang-label">${lang}</span>` : '';
+            codeBlocks.push(
+                `<div class="code-block-wrapper">${langLabel}<pre><code${langClass}>${this.escapeHtml(code.trim())}</code></pre></div>`
+            );
+            return `%%CODEBLOCK_${index}%%`;
         });
 
         // Inline code
-        html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+        html = html.replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>');
 
         // Bold
         html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
@@ -519,14 +529,45 @@ export class AudioPlayerEnhanced {
         html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
         html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
 
-        // Lists
-        html = html.replace(/^\d+\. (.+)$/gm, '<li>$1</li>');
-        html = html.replace(/^- (.+)$/gm, '<li>$1</li>');
-        html = html.replace(/(<li>.*<\/li>)/s, '<ul>$1</ul>');
+        // Numbered lists - wrap consecutive numbered items in <ol>
+        html = html.replace(/((?:^\d+\.\s+.+$\n?)+)/gm, (match) => {
+            const items = match.trim().split(/\n/).map(line => {
+                const content = line.replace(/^\d+\.\s+/, '');
+                return `<li>${content}</li>`;
+            }).join('\n');
+            return `<ol class="explanation-list">${items}</ol>`;
+        });
 
-        // Paragraphs
-        html = html.replace(/\n\n/g, '</p><p>');
-        html = `<p>${html}</p>`;
+        // Bullet lists - wrap consecutive bullet items in <ul>
+        html = html.replace(/((?:^[-•*]\s+.+$\n?)+)/gm, (match) => {
+            const items = match.trim().split(/\n/).map(line => {
+                const content = line.replace(/^[-•*]\s+/, '');
+                return `<li>${content}</li>`;
+            }).join('\n');
+            return `<ul class="explanation-list">${items}</ul>`;
+        });
+
+        // Paragraphs - split by double newlines
+        const parts = html.split(/\n{2,}/);
+        html = parts.map(part => {
+            const trimmed = part.trim();
+            if (!trimmed) return '';
+            // Don't wrap elements that are already block-level
+            if (trimmed.startsWith('<h') || trimmed.startsWith('<ul') ||
+                trimmed.startsWith('<ol') || trimmed.startsWith('<div') ||
+                trimmed.startsWith('<pre') || trimmed.startsWith('%%CODEBLOCK')) {
+                return trimmed;
+            }
+            return `<p>${trimmed}</p>`;
+        }).join('\n');
+
+        // Single newlines within paragraphs become <br>
+        html = html.replace(/([^>\n])\n([^<\n])/g, '$1<br>$2');
+
+        // Restore code blocks
+        codeBlocks.forEach((block, index) => {
+            html = html.replace(`%%CODEBLOCK_${index}%%`, block);
+        });
 
         return html;
     }
@@ -652,17 +693,61 @@ export class AudioPlayerEnhanced {
             .section-content code {
                 font-family: 'Courier New', Consolas, Monaco, monospace;
                 font-size: 14px;
+            }
+            .inline-code {
                 background: #3c3c3c;
                 padding: 2px 6px;
                 border-radius: 3px;
+                color: #ce9178;
+                font-family: 'Courier New', Consolas, Monaco, monospace;
+                font-size: 14px;
+            }
+            .code-block-wrapper {
+                position: relative;
+                margin: 16px 0;
+            }
+            .code-lang-label {
+                position: absolute;
+                top: 0;
+                right: 0;
+                background: #4ec9b0;
+                color: #1e1e1e;
+                padding: 2px 10px;
+                border-radius: 0 4px 0 4px;
+                font-size: 11px;
+                font-weight: 600;
+                text-transform: uppercase;
+            }
+            .section-content pre {
+                background: #1a1a1a;
+                padding: 18px;
+                border-radius: 6px;
+                overflow-x: auto;
+                border-left: 3px solid #4ec9b0;
+                margin: 0;
             }
             .section-content pre code {
                 background: transparent;
                 padding: 0;
+                color: #d4d4d4;
+                line-height: 1.6;
+                font-size: 13px;
             }
             .section-content strong {
                 font-weight: 600;
                 color: #e0e0e0;
+            }
+            .explanation-list {
+                margin: 12px 0;
+                padding-left: 28px;
+            }
+            .explanation-list li {
+                margin-bottom: 8px;
+                line-height: 1.7;
+                color: #e0e0e0;
+            }
+            .explanation-list li::marker {
+                color: #4ec9b0;
             }
             .example-item {
                 margin: 20px 0;
@@ -727,7 +812,33 @@ export class AudioPlayerEnhanced {
             }
             .chat-section h3 {
                 color: #dcdcaa;
-                margin: 0 0 15px 0;
+                margin: 0 0 10px 0;
+            }
+            .chat-hint {
+                color: #858585;
+                font-size: 13px;
+                margin: 0 0 10px 0;
+            }
+            .chat-examples {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                margin-bottom: 12px;
+            }
+            .example-btn {
+                padding: 6px 14px;
+                background: #3c3c3c;
+                color: #d4d4d4;
+                border: 1px solid #555;
+                border-radius: 20px;
+                cursor: pointer;
+                font-size: 12px;
+                transition: all 0.2s;
+            }
+            .example-btn:hover {
+                background: #4ec9b0;
+                color: #1e1e1e;
+                border-color: #4ec9b0;
             }
             .chat-section textarea {
                 width: 100%;
@@ -812,6 +923,29 @@ export class AudioPlayerEnhanced {
             @keyframes spin {
                 to { transform: rotate(360deg); }
             }
+            @keyframes pulse {
+                0%, 100% { opacity: 1; }
+                50% { opacity: 0.5; }
+            }
+            .speed-btn {
+                padding: 4px 12px;
+                background: #3c3c3c;
+                color: #d4d4d4;
+                border: 1px solid #555;
+                border-radius: 4px;
+                cursor: pointer;
+                font-size: 12px;
+            }
+            .speed-btn:hover {
+                background: #4ec9b0;
+                color: #1e1e1e;
+            }
+            .speed-active {
+                background: #4ec9b0;
+                color: #1e1e1e;
+                border-color: #4ec9b0;
+                font-weight: 600;
+            }
             .error-message {
                 padding: 20px;
                 background: #f48771;
@@ -853,7 +987,7 @@ export class AudioPlayerEnhanced {
             ${this.getEnhancedStyles()}
         </head>
         <body>
-            <div class="header">🤖 AI Code Explanation</div>
+            <div class="header">🎓 Voice Explanation</div>
             <div class="loading-indicator">
                 <div class="loading-spinner"></div>
                 ${message}
@@ -875,7 +1009,7 @@ export class AudioPlayerEnhanced {
             ${this.getEnhancedStyles()}
         </head>
         <body>
-            <div class="header">🤖 AI Code Explanation</div>
+            <div class="header">🎓 Voice Explanation</div>
             <div class="error-message">
                 <h3>${title}</h3>
                 <p>${message}</p>
@@ -960,10 +1094,17 @@ export class AudioPlayerEnhanced {
         return `<div class="audio-player">
             <h3>🎧 Audio Explanation</h3>
             <audio id="audioElement" src="${voiceResponse.audio_url}"></audio>
-            <div>
-                <button class="control-btn" onclick="playAudio()">▶️ Play</button>
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <button class="control-btn" id="playBtn" onclick="playAudio()">▶️ Play</button>
                 <button class="control-btn" onclick="pauseAudio()">⏸️ Pause</button>
                 <button class="control-btn" onclick="stopAudio()">⏹️ Stop</button>
+                <span id="playingIndicator" style="display:none; color:#4ec9b0; font-weight:600; animation: pulse 1.5s infinite;">🔊 Playing...</span>
+            </div>
+            <div style="margin-top: 12px; display: flex; align-items: center; gap: 10px;">
+                <label style="color: #858585; font-size: 13px;">Speed:</label>
+                <button class="speed-btn" onclick="setSpeed(0.75)" id="speed-slow">Slow</button>
+                <button class="speed-btn speed-active" onclick="setSpeed(1.0)" id="speed-normal">Normal</button>
+                <button class="speed-btn" onclick="setSpeed(1.5)" id="speed-fast">Fast</button>
             </div>
             <div class="progress-bar" onclick="seekAudio(event)">
                 <div class="progress-fill" id="progressFill"></div>
@@ -975,13 +1116,22 @@ export class AudioPlayerEnhanced {
     }
 
     /**
-     * Get chat section HTML
+     * Get custom instruction input section - replaces follow-up questions
+     * Users type how they want the explanation (e.g., "explain like I'm 4 years old")
+     * or ask any question and the explanation regenerates
      */
     private getChatSection(): string {
         return `<div class="chat-section">
-            <h3>💬 Ask Follow-up Questions</h3>
-            <textarea id="chatInput" placeholder="Ask a follow-up question about this explanation..."></textarea>
-            <button class="chat-btn" onclick="refineExplanation()">Send Question</button>
+            <h3>✏️ Tell Me How You Want It Explained</h3>
+            <p class="chat-hint">Type how you want the explanation or ask any question. Examples:</p>
+            <div class="chat-examples">
+                <button class="example-btn" onclick="setInstruction('explain as if I am a 4 year old')">🧒 Like I'm 4 years old</button>
+                <button class="example-btn" onclick="setInstruction('explain with a real world analogy')">🌍 Real world analogy</button>
+                <button class="example-btn" onclick="setInstruction('just show me the key points in bullet points')">📋 Key points only</button>
+                <button class="example-btn" onclick="setInstruction('explain the code line by line')">📝 Line by line</button>
+            </div>
+            <textarea id="chatInput" placeholder="Type your instruction... e.g. 'explain like I'm a beginner' or 'what does this variable do?'"></textarea>
+            <button class="chat-btn" onclick="refineExplanation()">🔄 Regenerate Explanation</button>
         </div>`;
     }
 
@@ -1006,6 +1156,7 @@ export class AudioPlayerEnhanced {
             const audio = document.getElementById('audioElement');
             const progressFill = document.getElementById('progressFill');
             const currentTimeDisplay = document.getElementById('currentTime');
+            const playingIndicator = document.getElementById('playingIndicator');
 
             function playAudio() {
                 audio.play();
@@ -1019,6 +1170,26 @@ export class AudioPlayerEnhanced {
                 audio.pause();
                 audio.currentTime = 0;
             }
+
+            function setSpeed(rate) {
+                audio.playbackRate = rate;
+                document.querySelectorAll('.speed-btn').forEach(btn => btn.classList.remove('speed-active'));
+                if (rate === 0.75) document.getElementById('speed-slow').classList.add('speed-active');
+                else if (rate === 1.0) document.getElementById('speed-normal').classList.add('speed-active');
+                else if (rate === 1.5) document.getElementById('speed-fast').classList.add('speed-active');
+            }
+
+            audio.addEventListener('play', () => {
+                if (playingIndicator) playingIndicator.style.display = 'inline';
+            });
+
+            audio.addEventListener('pause', () => {
+                if (playingIndicator) playingIndicator.style.display = 'none';
+            });
+
+            audio.addEventListener('ended', () => {
+                if (playingIndicator) playingIndicator.style.display = 'none';
+            });
 
             function seekAudio(event) {
                 const progressBar = event.currentTarget;
@@ -1081,6 +1252,12 @@ export class AudioPlayerEnhanced {
                     });
                     input.value = '';
                 }
+            }
+
+            function setInstruction(text) {
+                const input = document.getElementById('chatInput');
+                input.value = text;
+                input.focus();
             }
 
             function submitFeedback(rating) {

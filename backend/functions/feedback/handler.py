@@ -11,19 +11,24 @@ from datetime import datetime
 from typing import Dict, Any
 
 import boto3
+import requests
 from botocore.exceptions import ClientError
 
 # Initialize clients
-dynamodb = boto3.resource('dynamodb', region_name=os.environ.get('AWS_REGION', 'ap-south-1'))
-bedrock_runtime = boto3.client('bedrock-runtime', region_name=os.environ.get('AWS_REGION', 'ap-south-1'))
+dynamodb = boto3.resource('dynamodb', region_name=os.environ.get('AWS_REGION', 'us-east-1'))
+bedrock_runtime = boto3.client('bedrock-runtime', region_name=os.environ.get('BEDROCK_REGION', 'us-east-1'))
 
 # Table name from environment
 FEEDBACK_TABLE = os.environ.get('FEEDBACK_TABLE', 'CodePartner-Feedback-dev')
 
-# Bedrock configuration for AI analysis
-BEDROCK_MODEL_ID = 'anthropic.claude-3-sonnet-20240229-v1:0'
+# Bedrock configuration for AI analysis - read from environment
+BEDROCK_MODEL_ID = os.environ.get('BEDROCK_MODEL_ID', 'us.anthropic.claude-sonnet-4-20250514-v1:0')
 BEDROCK_MAX_TOKENS = 300
 BEDROCK_TEMPERATURE = 0.5
+
+# Gemini fallback configuration
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-2.0-flash')
 
 
 def lambda_handler(event, context):
@@ -335,48 +340,54 @@ Provide a concise summary (2-3 sentences) of actionable improvement areas."""
 
 def invoke_bedrock_for_insights(prompt: str) -> str:
     """
-    Invokes Bedrock Claude to extract insights from feedback
-    
+    Invokes AI (Bedrock with Gemini fallback) to extract insights from feedback
+
     Args:
-        prompt: Analysis prompt for Bedrock
-    
+        prompt: Analysis prompt
+
     Returns:
         Extracted insights or None if failed
     """
+    # Try Bedrock first
     try:
-        # Prepare Bedrock request
         request_body = {
             "anthropic_version": "bedrock-2023-05-31",
             "max_tokens": BEDROCK_MAX_TOKENS,
             "temperature": BEDROCK_TEMPERATURE,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ]
+            "messages": [{"role": "user", "content": prompt}]
         }
-        
-        # Invoke Bedrock Claude
         response = bedrock_runtime.invoke_model(
             modelId=BEDROCK_MODEL_ID,
             body=json.dumps(request_body)
         )
-        
-        # Parse response
         response_body = json.loads(response['body'].read())
-        
         if response_body.get('content') and len(response_body['content']) > 0:
             insights = response_body['content'][0]['text'].strip()
             print(f"✅ Bedrock insights extracted: {insights[:50]}...")
             return insights
-        else:
-            print("⚠️ Bedrock returned empty response")
-            return None
-            
     except Exception as e:
         print(f"⚠️ Bedrock error: {e}")
-        return None
+
+    # Fallback to Gemini
+    if GEMINI_API_KEY:
+        try:
+            url = f'https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}'
+            body = {
+                'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
+                'generationConfig': {'maxOutputTokens': BEDROCK_MAX_TOKENS, 'temperature': BEDROCK_TEMPERATURE}
+            }
+            resp = requests.post(url, json=body, timeout=30)
+            if resp.status_code == 200:
+                data = resp.json()
+                candidates = data.get('candidates', [])
+                if candidates and candidates[0].get('content', {}).get('parts'):
+                    text = candidates[0]['content']['parts'][0].get('text', '')
+                    print("✅ Gemini fallback succeeded for insights")
+                    return text.strip()
+        except Exception as e:
+            print(f"❌ Gemini fallback failed: {e}")
+
+    return None
 
 
 def store_feedback(user_id: str, feedback_id: str, session_id: str, 

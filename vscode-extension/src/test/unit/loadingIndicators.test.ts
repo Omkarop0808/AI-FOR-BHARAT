@@ -105,4 +105,185 @@ describe('Loading Indicators (Requirement 8)', () => {
           formatted_explanation: {
             problem: 'Test problem',
             why_issue: 'Test why',
-     
+            solution: 'Test solution',
+            code_examples: ['example1'],
+            best_practices: ['practice1']
+          },
+          timestamp: new Date().toISOString()
+        }
+      });
+
+      await guardianAPI.getClaudeExplanation({
+        code: 'const x = 1;',
+        context: { filePath: 'test.ts' },
+        style: 'teacher',
+        language: 'english'
+      });
+
+      // Verify withProgress was called (loading indicator shown)
+      expect(mockWithProgress).toHaveBeenCalled();
+      const progressOptions = mockWithProgress.mock.calls[0][0];
+      expect(progressOptions.title).toBe('Generating AI explanation...');
+      expect(progressOptions.location).toBe(vscode.ProgressLocation.Notification);
+    });
+
+    it('should display loading indicator when analyzeCode starts', async () => {
+      mockAxiosInstance.post.mockResolvedValue({
+        data: {
+          success: true,
+          signals: [],
+          signals_count: 0,
+          timestamp: new Date().toISOString()
+        }
+      });
+
+      await guardianAPI.analyzeCode(
+        'const x = 1;',
+        'typescript',
+        { skill_level: 'beginner', description: 'test', file_path: 'test.ts', function_name: 'test' },
+        60
+      );
+
+      expect(mockWithProgress).toHaveBeenCalled();
+      const progressOptions = mockWithProgress.mock.calls[0][0];
+      expect(progressOptions.title).toBe('Analyzing code patterns...');
+    });
+
+    it('should display loading indicator when predictRisks starts', async () => {
+      mockAxiosInstance.post.mockResolvedValue({
+        data: {
+          success: true,
+          risks: [],
+          production_readiness_score: 100,
+          score_breakdown: { security: 100, performance: 100, reliability: 100 },
+          risk_count: 0,
+          critical_count: 0,
+          high_count: 0,
+          timestamp: new Date().toISOString()
+        }
+      });
+
+      await guardianAPI.predictRisks('const x = 1;', 'typescript', 'test.ts');
+
+      expect(mockWithProgress).toHaveBeenCalled();
+      const progressOptions = mockWithProgress.mock.calls[0][0];
+      expect(progressOptions.title).toBe('Analyzing production risks...');
+    });
+  });
+
+  describe('Requirement 8.2: Loading indicator dismissed on API response', () => {
+    it('should dismiss loading indicator after successful response', async () => {
+      mockAxiosInstance.post.mockResolvedValue({
+        data: {
+          success: true,
+          explanation: 'Test explanation',
+          formatted_explanation: {
+            problem: 'Test problem',
+            why_issue: 'Test why',
+            solution: 'Test solution',
+            code_examples: [],
+            best_practices: []
+          },
+          timestamp: new Date().toISOString()
+        }
+      });
+
+      const result = await guardianAPI.getClaudeExplanation({
+        code: 'const x = 1;',
+        context: {},
+        style: 'teacher',
+        language: 'english'
+      });
+
+      expect(result.success).toBe(true);
+      // The withProgress promise resolves, which dismisses the indicator
+      expect(mockWithProgress).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Requirement 8.3: Loading indicator dismissed on error', () => {
+    it('should dismiss loading indicator after API error', async () => {
+      mockAxiosInstance.post.mockRejectedValue(new Error('Network error'));
+      // Also make direct bedrock call fail
+      mockedAxios.post = jest.fn().mockRejectedValue(new Error('Bedrock failed'));
+
+      const result = await guardianAPI.getClaudeExplanation({
+        code: 'const x = 1;',
+        context: {},
+        style: 'teacher',
+        language: 'english'
+      });
+
+      // Should return fallback response, not throw
+      expect(result.success).toBe(false);
+      expect(mockWithProgress).toHaveBeenCalled();
+    });
+  });
+
+  describe('Requirement 8.4: Multiple concurrent loading indicators', () => {
+    it('should show separate loading indicators for concurrent API calls', async () => {
+      mockAxiosInstance.post.mockResolvedValue({
+        data: {
+          success: true,
+          signals: [],
+          signals_count: 0,
+          timestamp: new Date().toISOString()
+        }
+      });
+      mockAxiosInstance.get.mockResolvedValue({
+        data: {
+          success: true,
+          user_id: 'test-user-123',
+          skill_levels: {
+            debugging: { level: 'beginner', score: 50, progress_to_next: 50, stars: 2 },
+            architecture: { level: 'beginner', score: 30, progress_to_next: 70, stars: 1 },
+            best_practices: { level: 'beginner', score: 40, progress_to_next: 60, stars: 1 }
+          },
+          milestones: [],
+          next_challenges: [],
+          learning_path: { current_focus: 'debugging', recommended_topics: [], resources: [] },
+          guidance_level: 'basic_syntax'
+        }
+      });
+
+      // Fire two concurrent API calls
+      await Promise.all([
+        guardianAPI.analyzeCode(
+          'const x = 1;',
+          'typescript',
+          { skill_level: 'beginner', description: 'test', file_path: 'test.ts', function_name: 'test' },
+          60
+        ),
+        guardianAPI.getSkillProgress('test-user-123')
+      ]);
+
+      // Both should have shown loading indicators
+      expect(mockWithProgress).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('Requirement 8.5: Loading indicator for voice explanation', () => {
+    it('should display loading indicator for voice explanation requests', async () => {
+      mockAxiosInstance.post.mockResolvedValue({
+        data: {
+          success: true,
+          text_explanation: 'Test explanation in Hindi',
+          audio_url: 'https://example.com/audio.mp3',
+          language: 'hindi',
+          duration: 30,
+          timestamp: new Date().toISOString()
+        }
+      });
+
+      await guardianAPI.getVoiceExplanation(
+        'explain this code',
+        'hindi',
+        { skill_level: 'beginner', topic: 'variables' }
+      );
+
+      expect(mockWithProgress).toHaveBeenCalled();
+      const progressOptions = mockWithProgress.mock.calls[0][0];
+      expect(progressOptions.title).toBe('Generating explanation...');
+    });
+  });
+});

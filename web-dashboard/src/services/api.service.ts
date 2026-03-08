@@ -1,5 +1,4 @@
 import axios, { AxiosInstance, AxiosError, AxiosRequestConfig, AxiosResponse } from 'axios';
-import { Auth } from 'aws-amplify';
 import { cacheService } from './cache.service';
 import {
   Session,
@@ -40,7 +39,7 @@ export interface APIError {
   statusCode?: number;
 }
 
-class APIService {
+export class APIService {
   private axiosInstance: AxiosInstance;
   private readonly baseURL: string;
   private readonly timeout: number = 30000; // 30 seconds
@@ -73,19 +72,14 @@ class APIService {
     this.axiosInstance.interceptors.request.use(
       async (config) => {
         try {
-          // Get current authenticated user session
-          const session = await Auth.currentSession();
-          const token = session.getIdToken().getJwtToken();
-          
-          // Add authorization header
+          const { AuthService } = await import('./auth.service');
+          const token = AuthService.getSessionToken();
           if (token && config.headers) {
             config.headers.Authorization = `Bearer ${token}`;
           }
         } catch (error) {
-          // If not authenticated, request will proceed without token
           console.warn('No authentication token available');
         }
-        
         return config;
       },
       (error) => {
@@ -355,6 +349,33 @@ class APIService {
   }
 
   // ============================================
+  // Productivity Endpoints
+  // ============================================
+
+  /**
+   * Get productivity metrics for a user
+   * @param userId User ID
+   * @returns Productivity metrics
+   */
+  async getProductivityMetrics(userId: string): Promise<import('../types').ProductivityMetrics> {
+    const cacheKey = `productivity:${userId}`;
+    
+    // Check cache first
+    const cached = cacheService.get<import('../types').ProductivityMetrics>(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    // Fetch from API
+    const metrics = await this.get<import('../types').ProductivityMetrics>('/productivity', { params: { userId } });
+    
+    // Cache the result
+    cacheService.set(cacheKey, metrics);
+    
+    return metrics;
+  }
+
+  // ============================================
   // Risk Endpoints
   // ============================================
 
@@ -536,6 +557,40 @@ class APIService {
    */
   async submitFeedback(feedback: Feedback): Promise<void> {
     await this.post('/feedback', feedback);
+  }
+
+  // ============================================
+  // Activity Endpoints (Extension Sync)
+  // ============================================
+
+  async postActivity(activity: { userId: string; type: string; data: any; timestamp: string }): Promise<void> {
+    await this.post('/api/activity', activity)
+  }
+
+  async getActivities(userId: string): Promise<any[]> {
+    const cacheKey = `activities:${userId}`
+    const cached = cacheService.get<any[]>(cacheKey)
+    if (cached) return cached
+
+    // TODO: Replace with real API endpoint when backend supports it
+    const stored = localStorage.getItem(`codepartner_activities_${userId}`)
+    const activities = stored ? JSON.parse(stored) : []
+    cacheService.set(cacheKey, activities)
+    return activities
+  }
+
+  // ============================================
+  // User Token Endpoints
+  // ============================================
+
+  generateUserToken(userId: string): string {
+    const token = 'cptkn_' + userId + '_' + Date.now().toString(36) + Math.random().toString(36).substr(2, 8)
+    localStorage.setItem(`codepartner_user_token_${userId}`, token)
+    return token
+  }
+
+  getUserToken(userId: string): string | null {
+    return localStorage.getItem(`codepartner_user_token_${userId}`)
   }
 }
 

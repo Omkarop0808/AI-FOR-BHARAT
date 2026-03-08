@@ -26,7 +26,7 @@ interface SyncProviderProps {
 export const SyncProvider: React.FC<SyncProviderProps> = ({ children }) => {
   const { user, isAuthenticated } = useAuth();
   const [syncState, setSyncState] = useState<SyncState>(syncService.getState());
-  const [hasNewData, setHasNewData] = useState(false);
+  const [_hasNewData, setHasNewData] = useState(false);
 
   // Update sync state when sync events occur
   useEffect(() => {

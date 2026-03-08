@@ -27,8 +27,8 @@ const DEFAULT_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (active && payload && payload.length) {
     return (
-      <div className="bg-white p-3 border border-gray-200 rounded shadow-lg">
-        <p className="font-semibold text-gray-900 mb-2">{label}</p>
+      <div className="bg-slate-800 p-3 border border-slate-600 rounded">
+        <p className="font-semibold text-white mb-2">{label}</p>
         {payload.map((entry: any, index: number) => (
           <p key={index} className="text-sm" style={{ color: entry.color }}>
             {entry.name}: {typeof entry.value === 'number' ? entry.value.toFixed(2) : entry.value}
@@ -55,27 +55,27 @@ export const BarChart: React.FC<BarChartProps> = ({
 
   return (
     <div className="w-full">
-      {title && <h3 className="text-lg font-semibold mb-4 text-gray-900">{title}</h3>}
+      {title && <h3 className="text-lg font-semibold mb-4 text-white">{title}</h3>}
       <ResponsiveContainer width="100%" height={height}>
         <RechartsBarChart
           data={data}
           layout={horizontal ? 'vertical' : 'horizontal'}
           margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
         >
-          {showGrid && <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />}
+          {showGrid && <CartesianGrid strokeDasharray="3 3" stroke="#334155" />}
           {horizontal ? (
             <>
-              <XAxis type="number" stroke="#6b7280" style={{ fontSize: '12px' }} />
-              <YAxis type="category" dataKey={xKey} stroke="#6b7280" style={{ fontSize: '12px' }} />
+              <XAxis type="number" stroke="#94a3b8" style={{ fontSize: '12px' }} />
+              <YAxis type="category" dataKey={xKey} stroke="#94a3b8" style={{ fontSize: '12px' }} />
             </>
           ) : (
             <>
-              <XAxis dataKey={xKey} stroke="#6b7280" style={{ fontSize: '12px' }} />
-              <YAxis stroke="#6b7280" style={{ fontSize: '12px' }} />
+              <XAxis dataKey={xKey} stroke="#94a3b8" style={{ fontSize: '12px' }} />
+              <YAxis stroke="#94a3b8" style={{ fontSize: '12px' }} />
             </>
           )}
           <Tooltip content={<CustomTooltip />} />
-          {showLegend && <Legend wrapperStyle={{ fontSize: '14px' }} />}
+          {showLegend && <Legend wrapperStyle={{ fontSize: '14px', color: '#94a3b8' }} />}
           {yKeys.map((key, index) => (
             <Bar key={key} dataKey={key} fill={colors[index % colors.length]} radius={[4, 4, 0, 0]} />
           ))}

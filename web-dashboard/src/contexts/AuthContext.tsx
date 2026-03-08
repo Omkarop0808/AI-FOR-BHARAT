@@ -77,8 +77,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           setUser(null)
           setIsAuthenticated(false)
           
-          // Show re-authentication prompt
-          alert('Your session has expired. Please login again.')
+          // Log session expiry - UI will redirect to login
+          console.log('Session expired. User needs to login again.')
         }
       }
     }
@@ -96,6 +96,24 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     setIsLoading(true)
     try {
       const cognitoUser = await AuthService.login(email, password)
+      setUser(cognitoUser)
+      setIsAuthenticated(true)
+    } catch (error) {
+      setUser(null)
+      setIsAuthenticated(false)
+      throw error
+    } finally {
+      setIsLoading(false)
+    }
+  }, [])
+
+  /**
+   * Sign up a new user
+   */
+  const signup = useCallback(async (fullName: string, email: string, password: string): Promise<void> => {
+    setIsLoading(true)
+    try {
+      const cognitoUser = await AuthService.signup(fullName, email, password)
       setUser(cognitoUser)
       setIsAuthenticated(true)
     } catch (error) {
@@ -143,6 +161,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     isAuthenticated,
     isLoading,
     login,
+    signup,
     logout,
     refreshToken,
   }

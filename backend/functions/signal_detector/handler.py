@@ -11,20 +11,72 @@ from datetime import datetime
 from typing import Dict, Any
 
 import boto3
+import requests
 from botocore.exceptions import ClientError
 
 # Initialize clients
-dynamodb = boto3.resource('dynamodb', region_name=os.environ.get('AWS_REGION', 'ap-south-1'))
-bedrock_runtime = boto3.client('bedrock-runtime', region_name=os.environ.get('AWS_REGION', 'ap-south-1'))
+dynamodb = boto3.resource('dynamodb', region_name=os.environ.get('AWS_REGION', 'us-east-1'))
+bedrock_runtime = boto3.client('bedrock-runtime', region_name=os.environ.get('BEDROCK_REGION', 'us-east-1'))
 
 # Table names from environment
 SIGNALS_TABLE = os.environ.get('SIGNALS_TABLE', 'CodePartner-Signals-dev')
 SESSIONS_TABLE = os.environ.get('SESSIONS_TABLE', 'CodePartner-Sessions-dev')
 
-# Bedrock configuration - Claude Sonnet 4 (Best for code analysis)
-BEDROCK_MODEL_ID = 'us.anthropic.claude-sonnet-4-20250514-v1:0'
+# Bedrock configuration - read from environment (set in template.yaml Globals)
+BEDROCK_MODEL_ID = os.environ.get('BEDROCK_MODEL_ID', 'us.anthropic.claude-sonnet-4-20250514-v1:0')
 BEDROCK_MAX_TOKENS = 200
 BEDROCK_TEMPERATURE = 0.7
+
+# Gemini fallback configuration
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-2.0-flash')
+
+
+def invoke_ai(prompt: str, max_tokens: int = BEDROCK_MAX_TOKENS,
+              temperature: float = BEDROCK_TEMPERATURE) -> Dict:
+    """
+    Invoke AI model: tries Bedrock first, falls back to Gemini.
+    Returns dict with 'success', 'text', and 'provider' keys.
+    """
+    # Try Bedrock first
+    try:
+        request_body = {
+            "anthropic_version": "bedrock-2023-05-31",
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "messages": [{"role": "user", "content": prompt}]
+        }
+        response = bedrock_runtime.invoke_model(
+            modelId=BEDROCK_MODEL_ID,
+            body=json.dumps(request_body)
+        )
+        result = json.loads(response['body'].read())
+        if result.get('content') and len(result['content']) > 0:
+            return {'success': True, 'text': result['content'][0]['text'], 'provider': 'bedrock'}
+    except Exception as e:
+        print(f"⚠️ Bedrock failed: {e}")
+
+    # Fallback to Gemini
+    if GEMINI_API_KEY:
+        try:
+            url = f'https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}'
+            body = {
+                'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
+                'generationConfig': {'maxOutputTokens': max_tokens, 'temperature': temperature}
+            }
+            resp = requests.post(url, json=body, timeout=30)
+            if resp.status_code == 200:
+                data = resp.json()
+                candidates = data.get('candidates', [])
+                if candidates and candidates[0].get('content', {}).get('parts'):
+                    text = candidates[0]['content']['parts'][0].get('text', '')
+                    print("✅ Gemini fallback succeeded")
+                    return {'success': True, 'text': text, 'provider': 'gemini'}
+            print(f"❌ Gemini error {resp.status_code}: {resp.text[:200]}")
+        except Exception as e:
+            print(f"❌ Gemini fallback failed: {e}")
+
+    return {'success': False, 'text': '', 'provider': 'none'}
 
 
 def lambda_handler(event, context):
@@ -73,8 +125,8 @@ def lambda_handler(event, context):
                 })
             }
         
-        # Check if time-wasting pattern detected (15+ minutes)
-        time_waste_threshold = 900  # 15 minutes in seconds
+        # Check if time-wasting pattern detected (10+ minutes)
+        time_waste_threshold = 600  # 10 minutes in seconds
         
         signals = []
         
@@ -360,35 +412,16 @@ def generate_contextual_message_with_bedrock(skill_level: str, description: str,
     try:
         # Create skill-level-aware prompt template
         prompt = create_skill_aware_prompt(skill_level, description, minutes, code, language)
-        
-        # Prepare Bedrock request
-        request_body = {
-            "anthropic_version": "bedrock-2023-05-31",
-            "max_tokens": BEDROCK_MAX_TOKENS,
-            "temperature": BEDROCK_TEMPERATURE,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ]
-        }
-        
-        # Invoke Bedrock Claude
-        response = bedrock_runtime.invoke_model(
-            modelId=BEDROCK_MODEL_ID,
-            body=json.dumps(request_body)
-        )
-        
-        # Parse response
-        response_body = json.loads(response['body'].read())
-        
-        if response_body.get('content') and len(response_body['content']) > 0:
-            message = response_body['content'][0]['text'].strip()
-            print(f"✅ Bedrock message generated: {message[:50]}...")
+
+        # Invoke AI (Bedrock with Gemini fallback)
+        result = invoke_ai(prompt, max_tokens=BEDROCK_MAX_TOKENS, temperature=BEDROCK_TEMPERATURE)
+
+        if result['success']:
+            message = result['text'].strip()
+            print(f"✅ AI message generated via {result['provider']}: {message[:50]}...")
             return message
         else:
-            print("⚠️ Bedrock returned empty response")
+            print("⚠️ All AI providers failed")
             return None
             
     except Exception as e:
@@ -498,26 +531,52 @@ def generate_mock_ai_message(skill_level: str, description: str, minutes: int,
 
 def analyze_code_patterns(code: str, language: str, context: Dict) -> Dict:
     """
-    Analyzes code for patterns and issues
-    NOTE: Using mock analysis until Bedrock payment is verified
+    Analyzes code for patterns and issues using AI (Bedrock with Gemini fallback)
     """
-    try:
-        # MOCK ANALYSIS - will be replaced with Bedrock when payment is verified
-        # For now, return empty analysis
+    if not code or len(code.strip()) < 10:
         return {}
-        
-        # TODO: Uncomment when Bedrock works
-        """
-        analysis = bedrock_client.analyze_code(code, language, context)
-        
-        if analysis['success']:
-            return analysis.get('analysis', {})
-        else:
-            return {}
-        """
-            
+
+    skill_level = context.get('skill_level', 'intermediate')
+    description = context.get('description', '')
+
+    prompt = f"""Analyze this {language} code for a {skill_level} developer. Return JSON only.
+
+Code:
+```{language}
+{code[:3000]}
+```
+
+Context: {description[:200]}
+
+Return JSON with:
+{{
+  "issues": [
+    {{
+      "type": "bug|performance|security|style",
+      "severity": "critical|high|medium|low",
+      "line": 0,
+      "message": "Brief issue description",
+      "suggestion": "How to fix"
+    }}
+  ],
+  "quality_score": 0-100,
+  "patterns_detected": ["list of patterns"]
+}}"""
+
+    result = invoke_ai(prompt, max_tokens=500, temperature=0.3)
+    if not result['success']:
+        return {}
+
+    text = result['text']
+
+    try:
+        import re as _re
+        json_match = _re.search(r'\{[\s\S]*\}', text)
+        if json_match:
+            return json.loads(json_match.group())
+        return {}
     except Exception as e:
-        print(f"Error analyzing code patterns: {e}")
+        print(f"Error parsing code analysis response: {e}")
         return {}
 
 

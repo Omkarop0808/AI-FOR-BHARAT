@@ -239,6 +239,7 @@ export interface ExportMetadata {
 export interface CognitoUser {
   userId: string
   email: string
+  fullName: string
   preferredLanguage: string
   skillLevel: string
   sessionToken: string
@@ -250,6 +251,7 @@ export interface AuthContextType {
   isAuthenticated: boolean
   isLoading: boolean
   login: (email: string, password: string) => Promise<void>
+  signup: (fullName: string, email: string, password: string) => Promise<void>
   logout: () => Promise<void>
   refreshToken: () => Promise<void>
 }

@@ -23,9 +23,9 @@ const DEFAULT_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '
 const CustomTooltip = ({ active, payload }: any) => {
   if (active && payload && payload.length) {
     return (
-      <div className="bg-white p-3 border border-gray-200 rounded shadow-lg">
-        <p className="font-medium text-gray-900">{payload[0].name}</p>
-        <p className="text-sm text-gray-600">
+      <div className="bg-slate-800 p-3 border border-slate-600 rounded">
+        <p className="font-medium text-white">{payload[0].name}</p>
+        <p className="text-sm text-slate-400">
           {payload[0].value} ({((payload[0].percent || 0) * 100).toFixed(1)}%)
         </p>
       </div>
@@ -47,7 +47,7 @@ export function PieChart({
   return (
     <div className="w-full">
       {title && (
-        <h3 className="text-lg font-semibold text-gray-900 mb-4">{title}</h3>
+        <h3 className="text-lg font-semibold text-white mb-4">{title}</h3>
       )}
       <ResponsiveContainer width="100%" height={height}>
         <RechartsPieChart>

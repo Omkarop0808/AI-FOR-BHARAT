@@ -35,8 +35,8 @@ export const ExportButton: React.FC<ExportButtonProps> = ({
           px-4 py-2 rounded-md font-medium transition-colors
           ${
             disabled || isExporting
-              ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-              : 'bg-blue-600 text-white hover:bg-blue-700'
+              ? 'bg-slate-700 text-slate-500 cursor-not-allowed'
+              : 'bg-teal-600 text-white hover:bg-teal-700'
           }
         `}
         aria-label={t('common.export')}
@@ -95,19 +95,19 @@ export const ExportButton: React.FC<ExportButtonProps> = ({
             aria-hidden="true"
           />
           <div
-            className="absolute right-0 mt-2 w-48 rounded-md shadow-lg bg-white ring-1 ring-black ring-opacity-5 z-20"
+            className="absolute right-0 mt-2 w-48 rounded-md bg-slate-800 border border-slate-600 ring-1 ring-black ring-opacity-5 z-20"
             role="menu"
             aria-orientation="vertical"
           >
             <div className="py-1">
               <button
                 onClick={() => handleExport('pdf')}
-                className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors"
+                className="block w-full text-left px-4 py-2 text-sm text-slate-300 hover:bg-slate-700/50 transition-colors"
                 role="menuitem"
               >
                 <span className="flex items-center">
                   <svg
-                    className="w-4 h-4 mr-2 text-red-600"
+                    className="w-4 h-4 mr-2 text-red-400"
                     fill="currentColor"
                     viewBox="0 0 20 20"
                   >
@@ -122,12 +122,12 @@ export const ExportButton: React.FC<ExportButtonProps> = ({
               </button>
               <button
                 onClick={() => handleExport('csv')}
-                className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors"
+                className="block w-full text-left px-4 py-2 text-sm text-slate-300 hover:bg-slate-700/50 transition-colors"
                 role="menuitem"
               >
                 <span className="flex items-center">
                   <svg
-                    className="w-4 h-4 mr-2 text-green-600"
+                    className="w-4 h-4 mr-2 text-green-400"
                     fill="currentColor"
                     viewBox="0 0 20 20"
                   >

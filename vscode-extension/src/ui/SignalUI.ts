@@ -82,13 +82,14 @@ export class SignalUI {
 
     /**
      * Handle "Get AI Help" action for stuck detection
+     * Shows contextual behavior analysis + targeted help based on what user was doing
      * Requirements: 2.22, 2.23, 2.24, 2.25
      */
     private async handleGetAIHelp(signal: ProgressiveSignal, stuckPattern: { type: string; details: any }) {
         try {
             // Get the active editor and selected code
             const editor = vscode.window.activeTextEditor;
-            
+
             if (!editor) {
                 vscode.window.showErrorMessage('No active editor found. Please open a file to get help.');
                 return;
@@ -109,30 +110,56 @@ export class SignalUI {
             const config = vscode.workspace.getConfiguration('codepartner');
             const explanationStyle = config.get<'teacher' | 'expert' | 'simple'>('explanationStyle', 'teacher');
 
-            // Construct custom instructions based on stuck pattern
-            let customInstructions = '';
+            // Construct behavior-aware question based on stuck pattern
+            let behaviorContext = '';
             switch (stuckPattern.type) {
                 case 'repetitive_edits':
-                    customInstructions = `The user has been making repetitive edits to this code for ${stuckPattern.details.duration}. 
-Help them understand what might be going wrong and suggest a better approach.`;
+                    behaviorContext = `BEHAVIOR ANALYSIS: The developer has been editing the same area of code ${stuckPattern.details.repetitiveEdits} times over ${stuckPattern.details.duration}. This suggests they might be:
+- Trying to fix a syntax error they can't find
+- Unsure about the correct approach
+- Struggling with a specific function/variable
+
+Analyze the code below and:
+1. Identify what they're likely trying to do
+2. Point out any syntax errors or logical issues
+3. Show the corrected version
+4. Explain WHY their approach might not be working`;
                     break;
                 case 'minimal_progress':
-                    customInstructions = `The user has been stuck on this code for ${stuckPattern.details.duration} with minimal progress. 
-Provide a clear explanation and actionable steps to move forward.`;
+                    behaviorContext = `BEHAVIOR ANALYSIS: The developer has been staring at this code for ${stuckPattern.details.duration} with very few edits (${stuckPattern.details.activityCount} actions). They seem confused or stuck understanding the code.
+
+Analyze the code below and:
+1. Explain what this code does in simple terms
+2. Break down complex parts step by step
+3. Suggest where to start making changes
+4. Provide a clear action plan to move forward`;
                     break;
                 case 'debugging_loop':
-                    customInstructions = `The user has been debugging this code multiple times (${stuckPattern.details.cycles} cycles). 
-Help them identify the root cause and suggest effective debugging strategies.`;
+                    behaviorContext = `BEHAVIOR ANALYSIS: The developer has run the debugger ${stuckPattern.details.cycles} times trying to find a bug. They're in a debugging loop.
+
+Analyze the code below and:
+1. Look for common bugs (off-by-one errors, null references, wrong types, async issues)
+2. Suggest specific debugging strategies for this code
+3. Point out the most likely source of the bug
+4. Show how to add targeted debug logging`;
                     break;
                 case 'context_switching':
-                    customInstructions = `The user has been switching between many files. 
-Help them understand how this code fits into the larger codebase and focus their efforts.`;
+                    behaviorContext = `BEHAVIOR ANALYSIS: The developer has switched between ${stuckPattern.details.fileChanges} files in ${stuckPattern.details.duration}. They seem overwhelmed by the codebase.
+
+Analyze the code below and:
+1. Explain how this code connects to the broader application
+2. Identify the key files/functions this code depends on
+3. Suggest a focused approach - what to work on first
+4. Provide a simplified mental model of the code flow`;
+                    break;
+                default:
+                    behaviorContext = `The developer appears to be stuck on this code. Analyze it and provide targeted help.`;
                     break;
             }
 
-            // Call enhanced audio player with full context
+            // Call enhanced audio player with behavior-aware context
             await this.audioPlayer.showExplanationWithContext({
-                question: signal.message + (customInstructions ? '\n\n' + customInstructions : ''),
+                question: behaviorContext,
                 userAnswer: selectedCode,
                 correctAnswer: signal.suggestion,
                 codeBlock: selectedCode || surroundingCode,
@@ -143,7 +170,7 @@ Help them understand how this code fits into the larger codebase and focus their
 
             // Record that user accepted help
             this.trackUserResponse(signal, 'ai_help_accepted');
-            
+
         } catch (error) {
             console.error('Failed to get AI help:', error);
             vscode.window.showErrorMessage('Failed to get AI help. Please try again.');
